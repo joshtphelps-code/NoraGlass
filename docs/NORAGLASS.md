@@ -96,6 +96,18 @@ The owner must perform Apple authentication and iPhone trust/Developer Mode prom
 from [Sideloadly](https://sideloadly.io/) or [AltStore](https://altstore.io/). No installer was run or account created
 as part of source development. Confirm current tool support for iOS 27 and the IPA before installation.
 
+Official documentation checked December 13, 2026: Sideloadly explicitly advertises Windows and iOS 27+ support,
+direct IPA installation and free Apple Account signing. Its prerequisites are the web-installed versions of
+iTunes and iCloud. Current AltServer Windows instructions instead specify Microsoft Store iTunes and say iCloud
+is no longer required. Its release notes document Shift-clicking the Windows tray icon → **Sideload .ipa…**;
+an explicit iOS 27 compatibility statement was not found. Use AltStore Classic rather than AltStore PAL for this
+development IPA. Do not mix the two tools' prerequisites or uninstall existing Apple software automatically.
+See [Sideloadly FAQ](https://sideloadly.io/faq),
+[AltServer Windows setup](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) and
+[AltServer release notes](https://faq.altstore.io/release-notes/altserver.md).
+Neither signing route has been tested with NoraGlass. Apple sign-in and two-factor codes stay in the official
+tool's local UI; do not send them through chat, git or Actions.
+
 Start with the minimal app-only IPA. Sign it with the owner's Apple Account using the tool's supported flow; inspect
 the resulting provisioning, application identifier and entitlements. Free personal provisioning may expire after
 seven days or reject capabilities. Remove nonessential capabilities through the project profile instead of bypassing
