@@ -1,0 +1,39 @@
+name: NoraGlass unsigned iOS build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect toolchain
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          xcodebuild -list -project ReGlass.xcodeproj
+      - name: Compile unsigned device app
+        run: |
+          set -euo pipefail
+          xcodebuild -project ReGlass.xcodeproj -scheme ReGlass \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/NoraGlassBuild" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            REGLASS_ICLOUD=NO build
+      - name: Package unsigned IPA (no Meta tokens)
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/NoraGlassBuild/Build/Products/Release-iphoneos/ReGlass.app"
+          test -d "$APP"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" dist
+          ditto "$APP" "$RUNNER_TEMP/ipa/Payload/ReGlass.app"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/dist/NoraGlass-unsigned.ipa" Payload)
+          shasum -a 256 dist/NoraGlass-unsigned.ipa > dist/NoraGlass-unsigned.ipa.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NoraGlass-unsigned
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3

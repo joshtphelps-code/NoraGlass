@@ -1,0 +1,5 @@
+Upstream: https://github.com/cro13/reglass
+Base revision: d760ae52440d49a259d8f2787841fc11e7e5c8de
+Retrieved: 2026-12-13
+License: AGPL-3.0; original LICENSE and THIRD_PARTY.md retained.
+NoraGlass changes are maintained separately from upstream.
