@@ -1,0 +1,34 @@
+# Shared, hostless iOS tests. Do not launch the real app, pair glasses or write real account data.
+targets:
+  NoraGlassTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "27.0"
+    sources:
+      - path: NoraGlassCore/Tests/NoraGlassCoreTests
+      - path: ReGlassKit/Tests/ReGlassKitTests
+      - path: ReGlassAssistant/Tests/ReGlassAssistantTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.noraglass.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        TEST_HOST: ""
+        BUNDLE_LOADER: ""
+        CODE_SIGNING_ALLOWED: NO
+    dependencies:
+      - package: NoraGlassCore
+        product: NoraGlassCore
+      - package: ReGlassKit
+        product: ReGlassKit
+      - package: ReGlassAssistant
+        product: ReGlassAssistant
+schemes:
+  NoraGlassTests:
+    build:
+      targets:
+        NoraGlassTests: [test]
+    test:
+      config: Debug
+      targets:
+        - NoraGlassTests

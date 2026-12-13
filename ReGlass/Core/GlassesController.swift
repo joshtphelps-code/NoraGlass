@@ -212,6 +212,7 @@ final class GlassesController: ObservableObject {
         AssistantController.shared.connect(link: made.assistant)
         TimerService.shared.attach(made)
         TapToStop.shared.attach(made)   // tap to stop: the glasses' touches (ReGlass/TapToStop/)
+        ShortcutActionRouter.shared.attach(made)
     }
 
     func disconnect() {
@@ -231,6 +232,8 @@ final class GlassesController: ObservableObject {
         self.connection = nil
         invalidateWakeWordRead()
         AssistantController.shared.disconnect()
+        ShortcutActionRouter.shared.detach()
+        LocalRecordingController.shared.glassesDisconnected()
         TimerService.shared.detach()
         updatesTask?.cancel()
         updatesTask = nil
@@ -265,7 +268,10 @@ final class GlassesController: ObservableObject {
         if next.connection == .refused && live.connection != .refused {
             log.add("The glasses turned ReGlass's key down; stopped reconnecting")
         }
-        if wasConnected, !next.connection.isConnected { invalidateWakeWordRead() }
+        if wasConnected, !next.connection.isConnected {
+            invalidateWakeWordRead()
+            LocalRecordingController.shared.glassesDisconnected()
+        }
         if next != live { live = next }
         confirmFirmwareFromLive()
         checkCaseCharging(next)

@@ -8,6 +8,8 @@ public final class PCMPlayer: @unchecked Sendable {
     private let node = AVAudioPlayerNode()
     private let format = AVAudioFormat(standardFormatWithSampleRate: PCM.replyRate, channels: 1)!
     private let lock = NSLock()
+    private var generation: UInt64 = 0
+    private var suspended = false
 
     public init() {
         engine.attach(node)
@@ -20,6 +22,10 @@ public final class PCMPlayer: @unchecked Sendable {
     @discardableResult
     public func play(_ audio: AsyncThrowingStream<[Int16], Error>,
                      beforeFirstAudio: @escaping @Sendable () async -> Void = {}) async throws -> TimeInterval {
+        let token = try lock.withLock { () throws -> UInt64 in
+            guard !suspended else { throw CancellationError() }
+            return generation
+        }
         let tracker = PlaybackTracker()
         var samples = 0
         var longest = 0
@@ -30,14 +36,16 @@ public final class PCMPlayer: @unchecked Sendable {
                     guard !chunk.isEmpty, let buffer = floatBuffer(chunk) else { continue }
                     if samples == 0 {
                         await beforeFirstAudio()
-                        try startIfNeeded()
-                    } else if !engine.isRunning {
-                        try startIfNeeded()   // a route change stopped the engine
                     }
+                    try Task.checkCancellation()
+                    try startIfNeeded(token)   // also validates a stop/handoff during the first-audio callback
                     samples += chunk.count
                     longest = max(longest, chunk.count)
                     tracker.scheduled()
-                    node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in tracker.played() }
+                    try lock.withLock {
+                        guard !suspended, generation == token else { throw CancellationError() }
+                        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in tracker.played() }
+                    }
                 }
                 // A route change (the car switched off) can stop the engine with buffers still scheduled. If they
                 // never report played, the wait ends once nothing has played for longer than the longest buffer.
@@ -51,25 +59,42 @@ public final class PCMPlayer: @unchecked Sendable {
                 await tracker.drained()
                 watchdog.cancel()
             } onCancel: { [weak self] in
-                self?.halt()
+                self?.halt(token)
                 tracker.cancel()
             }
         } catch {
-            halt()
+            halt(token)
             throw error
         }
         try Task.checkCancellation()
-        halt()
+        halt(token)
         return PCM.replySeconds(samples)
     }
 
     /// Stops playback now.
     public func stop() {
-        halt()
+        lock.withLock {
+            generation &+= 1
+            node.stop()
+            engine.stop()
+        }
     }
 
-    private func startIfNeeded() throws {
+    /// A handoff rejects both delayed chunks from existing streams and new playback until explicitly resumed.
+    public func suspend() {
+        lock.withLock {
+            suspended = true
+            generation &+= 1
+            node.stop()
+            engine.stop()
+        }
+    }
+
+    public func resume() { lock.withLock { suspended = false } }
+
+    private func startIfNeeded(_ token: UInt64) throws {
         try lock.withLock {
+            guard !suspended, generation == token else { throw CancellationError() }
             if !engine.isRunning {
                 engine.prepare()
                 try engine.start()
@@ -78,8 +103,9 @@ public final class PCMPlayer: @unchecked Sendable {
         }
     }
 
-    private func halt() {
+    private func halt(_ token: UInt64) {
         lock.withLock {
+            guard generation == token else { return }
             node.stop()
             engine.stop()
         }

@@ -751,7 +751,10 @@ def resolve_out(raw: str, filename: str) -> Path:
 
 
 def write_private(path: Path, text: str, force: bool) -> None:
-    """Write with mode 0600. Without force, never touch an existing file; with force, replace it atomically."""
+    """Write mode 0600 on POSIX; Windows inherits the destination folder's ACL, which the owner must keep private.
+
+    Without force, never touch an existing file; with force, replace it atomically.
+    """
     if not path.parent.is_dir():
         raise Failure(f"The folder {path.parent} doesn't exist.", EXIT_OUTPUT)
     data = text.encode("utf-8")
@@ -764,7 +767,8 @@ def write_private(path: Path, text: str, force: bool) -> None:
                               EXIT_OUTPUT) from None
             try:
                 with os.fdopen(fd, "wb") as handle:
-                    os.fchmod(handle.fileno(), 0o600)
+                    if hasattr(os, "fchmod"):
+                        os.fchmod(handle.fileno(), 0o600)
                     handle.write(data)
             except BaseException:
                 path.unlink()
@@ -775,7 +779,8 @@ def write_private(path: Path, text: str, force: bool) -> None:
         fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
         try:
             with os.fdopen(fd, "wb") as handle:
-                os.fchmod(handle.fileno(), 0o600)
+                if hasattr(os, "fchmod"):
+                    os.fchmod(handle.fileno(), 0o600)
                 handle.write(data)
                 handle.flush()
                 os.fsync(handle.fileno())
@@ -831,6 +836,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                       help="list what was found, masked: prefix, first and last 2 characters, length")
     mode.add_argument("--sign-in-table-only", action="store_true",
                       help="extract only the sign-in function table and leave Secrets.xcconfig alone")
+    mode.add_argument("--runtime-config", metavar="FILE",
+                      help="write only private runtime JSON for the iPhone importer; never embed it in an IPA"
+                           " (do not combine with --out; use a private local folder)")
     parser.add_argument("--scan-all", action="store_true",
                         help="scan every file in the app (native libraries, resources, assets), not only its code")
     parser.add_argument("--assetlinks", metavar="FILE",
@@ -845,7 +853,13 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def run(args: argparse.Namespace) -> int:
-    if args.out is None:
+    runtime = Path(args.runtime_config).expanduser() if args.runtime_config else None
+    if runtime is not None and (args.out is not None or args.skip_signature_check):
+        raise Failure("--runtime-config cannot be combined with --out or --skip-signature-check.", EXIT_INPUT)
+    if runtime is not None:
+        config = None
+        table = None
+    elif args.out is None:
         config = default_out()
         table = config.parent / TABLE_RESOURCE
         if args.sign_in_table_only:
@@ -859,7 +873,7 @@ def run(args: argparse.Namespace) -> int:
         if config == table:
             raise Failure(f"Choose a different --out filename for the client tokens. {TABLE_NAME} is the table.",
                           EXIT_OUTPUT)
-    for path in (config, table):
+    for path in (config, table, runtime):
         if path is not None and os.path.lexists(path):
             if path.is_dir():
                 raise Failure(f"{path} is a folder.", EXIT_OUTPUT)
@@ -871,7 +885,7 @@ def run(args: argparse.Namespace) -> int:
         raise Failure("No app code (classes.dex) in " + ", ".join(apk.name for apk in apks) + ". Pass the base APK,"
                       " the whole bundle, or the folder with all the split APKs.", EXIT_INPUT)
     check_app(targets, args)
-    findings = Findings() if config is not None else None
+    findings = Findings() if config is not None or runtime is not None else None
     tables = SignInTables()
     for apk in targets:
         for where, data in scan_entries(apk, args.scan_all):
@@ -879,7 +893,7 @@ def run(args: argparse.Namespace) -> int:
                 findings.add(where, data)
             tables.add(where, data)
     outputs = {}
-    if config is not None:
+    if findings is not None:
         if args.show_candidates:
             print("Candidates (masked):")
             print("\n".join(findings.masked_report()))
@@ -887,11 +901,19 @@ def run(args: argparse.Namespace) -> int:
         for prefix in PREFIXES:
             print(f"found {prefix} token (length {len(tokens[prefix])})")
         info = manifest_info(targets[0])
-        outputs[config] = xcconfig_text(tokens, info[1] if info else None)
+        config_text = xcconfig_text(tokens, info[1] if info else None)
+        if config is not None:
+            outputs[config] = config_text
     entries = tables.choose()
     print(f"Found {len(entries)} sign-in functions.")
-    outputs[table] = table_text(entries)
-    if args.out is None:
+    function_text = table_text(entries)
+    if runtime is not None:
+        outputs[runtime] = json.dumps(dict(version=1, hardware=tokens["HW"], accountRecovery=tokens["AR"],
+                                           firstRunLogin=tokens["FRL"], functionTable=function_text),
+                                     ensure_ascii=True, separators=(",", ":")) + "\n"
+    else:
+        outputs[table] = function_text
+    if args.out is None and runtime is None:
         try:
             table.parent.mkdir(parents=True, exist_ok=True)
         except OSError as error:
@@ -901,7 +923,8 @@ def run(args: argparse.Namespace) -> int:
             raise Failure(f"The folder {path.parent} doesn't exist.", EXIT_OUTPUT)
     for path, contents in outputs.items():
         write_private(path, contents, args.force)
-        print(f"Wrote {path} (mode 0600).")
+        protection = "mode 0600" if hasattr(os, "fchmod") else "inherits this Windows folder's ACL; keep it private"
+        print(f"Wrote {path} ({protection}).")
         if git_ignores(path) is False:
             warn(f"git does not ignore {path}. Add it to .gitignore before you commit anything.")
     return 0

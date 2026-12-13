@@ -12,5 +12,6 @@ let package = Package(
     ],
     targets: [
         .target(name: "ReGlassAssistant"),
+        .testTarget(name: "ReGlassAssistantTests", dependencies: ["ReGlassAssistant"]),
     ]
 )

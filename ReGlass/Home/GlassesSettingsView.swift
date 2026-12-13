@@ -25,6 +25,9 @@ struct GlassesSettingsView: View {
                     .listRowInsets(EdgeInsets())
                 statusSection
                 connectionSection
+                Section("NoraGlass") {
+                    NavigationLink("ChatGPT Voice and local recording", destination: NoraGlassView())
+                }
                 soundSection
                 wakeWordSection
                 firmwareSection

@@ -46,6 +46,8 @@ final class AssistantAudio {
     /// Checks every 30 s that the loop still plays, since nothing else would notice it stopping.
     private var watchdog: Task<Void, Never>?
     private var reportedStopped = false
+    /// Explicit handoff to ChatGPT or the local recorder. Foreground/interruption callbacks cannot re-arm it.
+    private var externalAudio = false
 
     init(log: @escaping (String) -> Void) {
         self.log = log
@@ -80,6 +82,25 @@ final class AssistantAudio {
     }
 
     var isKeepingAlive: Bool { player?.isPlaying == true }
+
+    func suspendForExternalAudio() {
+        externalAudio = true
+        apply()
+    }
+
+    func resumeAfterExternalAudio() {
+        externalAudio = false
+        apply()
+    }
+
+    /// Called once after the controller has stopped every app-owned player/capture. The earlier suspend can fail
+    /// to deactivate while a player is still running. Lifecycle callbacks must never perform this unconditional
+    /// release, because the local recorder may own the process-wide session by then.
+    func finishExternalAudioHandoff() {
+        guard externalAudio else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        active = false
+    }
 
     /// The assistant is usable and the glasses are linked: keep ReGlass alive in the background.
     func setKeepAlive(_ on: Bool) {
@@ -167,6 +188,16 @@ final class AssistantAudio {
 
     private func apply() {
         let session = AVAudioSession.sharedInstance()
+        if externalAudio {
+            player?.stop()
+            player = nil
+            if active { try? session.setActive(false, options: .notifyOthersOnDeactivation) }
+            active = false
+            ducking = false
+            recording = false
+            onSpeaker = false
+            return
+        }
         let wantRecord = recordings > 0
         let wantLoop = keepAliveWanted || holds > 0 || wantRecord
         let wantActive = wantLoop || ducks > 0

@@ -217,7 +217,7 @@ struct SignInStep: View {
             if let signInDataNotice {
                 Notice(text: signInDataNotice, tint: Theme.warning)
             } else if !MetaClient.isConfigured {
-                Notice(text: "This build has no Meta client credentials. Run the token script in tools/meta-tokens (see docs/META-CREDENTIALS.md), then rebuild ReGlass.",
+                Notice(text: "Import your private Meta configuration from NoraGlass settings before continuing. The on-screen Nora Shortcut works without glasses setup.",
                        tint: Theme.warning)
             }
             if case .failed(let reason) = glasses.accountStatus {

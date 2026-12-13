@@ -7,6 +7,8 @@
 # client tokens in the git-ignored Secrets.xcconfig. Both are optional (see the .example files).
 
 name: ReGlass
+include:
+  - project-tests.yml
 
 options:
   deploymentTarget:
@@ -22,6 +24,8 @@ packages:
   # ReGlassKit dependency: the app connects the two.
   ReGlassAssistant:
     path: ReGlassAssistant
+  NoraGlassCore:
+    path: NoraGlassCore
 
 targets:
   ReGlass:
@@ -56,6 +60,8 @@ targets:
         product: ReGlassKit
       - package: ReGlassAssistant
         product: ReGlassAssistant
+      - package: NoraGlassCore
+        product: NoraGlassCore
       # The widget extension, embedded in the app's PlugIns: the alarms' Live Activity (snooze countdown).
       - target: ReGlassWidgets
 

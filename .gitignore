@@ -3,6 +3,7 @@ Local.xcconfig
 Secrets.xcconfig
 /ReGlassKit/Sources/ReGlassKit/Resources/Generated/bloks-functions.txt
 bloks-functions.txt
+nora-meta-config*.json
 
 # Build output and caches.
 .builds/

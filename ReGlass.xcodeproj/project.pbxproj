@@ -139,6 +139,12 @@
 		FDFE7E1EABA82E2D523F255D /* TapToStop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 313610E0AE9ACAC01E26B6EF /* TapToStop.swift */; };
 		FE27912AB0653F35A95B49E7 /* LogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A87425DA3838F04DDF3DE360 /* LogsView.swift */; };
 		FEC635B153EE7896883D1745 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAB2E5DB6E5EB299995AD4B2 /* HomeView.swift */; };
+		BFD8A0FF9D0DCBE4263A988B /* LocalRecordingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EA9B458C9FB65A36F80B955 /* LocalRecordingController.swift */; };
+		4A390DACE7B841F18454477E /* LocalRecordingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02AF3A62516D5FD002053918 /* LocalRecordingsView.swift */; };
+		8982AB7E55A81FE6A59AA651 /* MetaConfigurationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98838CD9CE9898E724D460B0 /* MetaConfigurationView.swift */; };
+		3735AF3241DBFFDEA2375FA5 /* NoraGlassView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F861F1BB307E3B32E60072D5 /* NoraGlassView.swift */; };
+		447A1D18B08B30FAC128A71B /* ShortcutActionRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3803D8BB81D3E16326502C62 /* ShortcutActionRouter.swift */; };
+		4622DF9C0750EC0D8BB891B2 /* NoraGlassCore in Frameworks */ = {isa = PBXBuildFile; productRef = A496C5EF5DD9B716CD59F99D /* NoraGlassCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -299,6 +305,11 @@
 		FD94BF98EE9AFDDE83F17298 /* InterpreterSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterpreterSettingsView.swift; sourceTree = "<group>"; };
 		FDDCB17F6657D3832322F17F /* InterpreterSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterpreterSession.swift; sourceTree = "<group>"; };
 		FE17AD01A9C5E9F8DAAD75BF /* MusicTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicTools.swift; sourceTree = "<group>"; };
+		0EA9B458C9FB65A36F80B955 /* LocalRecordingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalRecordingController.swift; sourceTree = "<group>"; };
+		02AF3A62516D5FD002053918 /* LocalRecordingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalRecordingsView.swift; sourceTree = "<group>"; };
+		98838CD9CE9898E724D460B0 /* MetaConfigurationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetaConfigurationView.swift; sourceTree = "<group>"; };
+		F861F1BB307E3B32E60072D5 /* NoraGlassView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoraGlassView.swift; sourceTree = "<group>"; };
+		3803D8BB81D3E16326502C62 /* ShortcutActionRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutActionRouter.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -306,6 +317,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4622DF9C0750EC0D8BB891B2 /* NoraGlassCore in Frameworks */,
 				BAEC258E71E43E5171067F37 /* ReGlassKit in Frameworks */,
 				6BB15E9D436DF3CE75FCF83B /* ReGlassAssistant in Frameworks */,
 			);
@@ -512,6 +524,7 @@
 		5FAE82B973C4C20833FBE718 /* ReGlass */ = {
 			isa = PBXGroup;
 			children = (
+				2CDE0119D3A987A0FEE259EE /* NoraGlass */,
 				0B072EFA8B04651EB1AC0A8B /* Assets.xcassets */,
 				6148F53AE6B5F283C1A2F980 /* ReGlassApp.swift */,
 				85A6A75DA2C5124073BC3635 /* Assistant */,
@@ -678,6 +691,18 @@
 			path = Onboarding;
 			sourceTree = "<group>";
 		};
+		2CDE0119D3A987A0FEE259EE /* NoraGlass */ = {
+			isa = PBXGroup;
+			children = (
+				0EA9B458C9FB65A36F80B955 /* LocalRecordingController.swift */,
+				02AF3A62516D5FD002053918 /* LocalRecordingsView.swift */,
+				98838CD9CE9898E724D460B0 /* MetaConfigurationView.swift */,
+				F861F1BB307E3B32E60072D5 /* NoraGlassView.swift */,
+				3803D8BB81D3E16326502C62 /* ShortcutActionRouter.swift */,
+			);
+			path = NoraGlass;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -697,6 +722,7 @@
 			);
 			name = ReGlass;
 			packageProductDependencies = (
+				A496C5EF5DD9B716CD59F99D /* NoraGlassCore */,
 				33D2044DB96EE36B8F9E170C /* ReGlassKit */,
 				E4CF391DE5976F1F85024230 /* ReGlassAssistant */,
 			);
@@ -751,6 +777,7 @@
 			mainGroup = 2D48D912F4705F9F215419B1;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				0A9FC82101BC3DA22F7095D5 /* XCLocalSwiftPackageReference "NoraGlassCore" */,
 				C4C9880D2691A0B955DAA45A /* XCLocalSwiftPackageReference "ReGlassAssistant" */,
 				A73B75825D86E649BEAF49A5 /* XCLocalSwiftPackageReference "ReGlassKit" */,
 			);
@@ -791,6 +818,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BFD8A0FF9D0DCBE4263A988B /* LocalRecordingController.swift in Sources */,
+				4A390DACE7B841F18454477E /* LocalRecordingsView.swift in Sources */,
+				8982AB7E55A81FE6A59AA651 /* MetaConfigurationView.swift in Sources */,
+				3735AF3241DBFFDEA2375FA5 /* NoraGlassView.swift in Sources */,
+				447A1D18B08B30FAC128A71B /* ShortcutActionRouter.swift in Sources */,
 				A8B06E6CD7261FB2FFDB99B4 /* ActivityLog.swift in Sources */,
 				6761865207D762D9E56E1292 /* AlarmClock.swift in Sources */,
 				21D4060B0DCF70D6B6E019D9 /* AlarmService.swift in Sources */,
@@ -1191,6 +1223,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ReGlassAssistant;
 		};
+		0A9FC82101BC3DA22F7095D5 /* XCLocalSwiftPackageReference "NoraGlassCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = NoraGlassCore;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1201,6 +1237,10 @@
 		E4CF391DE5976F1F85024230 /* ReGlassAssistant */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = ReGlassAssistant;
+		};
+		A496C5EF5DD9B716CD59F99D /* NoraGlassCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = NoraGlassCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

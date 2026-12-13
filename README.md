@@ -1,5 +1,9 @@
 # ReGlass
 
+**NoraGlass fork:** [Voice Shortcut, local recording, GitHub build and device guide](docs/NORAGLASS.md).
+The default NoraGlass route opens the owner's `Nora` Shortcut without a separate AI API key. Device support and
+signing must be verified independently. The original upstream documentation follows.
+
 Build your own Claude voice assistant for Ray-Ban Meta glasses on iPhone.
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)

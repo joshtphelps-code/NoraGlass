@@ -1,37 +1,117 @@
 name: NoraGlass unsigned iOS build
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Minimal app-only or upstream app with widgets
+        type: choice
+        default: minimal
+        options: [minimal, full]
 permissions:
   contents: read
+concurrency:
+  group: noraglass-build-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
+    # Public standard runners have no compute charge. Private builds require a separate cost decision.
+    if: ${{ github.event.repository.private == false }}
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Reject private build inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e Local.xcconfig
+          test ! -e Secrets.xcconfig
+          test ! -e ReGlassKit/Sources/ReGlassKit/Resources/Generated/bloks-functions.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          config = Path('Config.xcconfig').read_text()
+          for field in ('REGLASS_META_HW_TOKEN', 'REGLASS_META_AR_TOKEN', 'REGLASS_META_FRL_TOKEN'):
+              assert re.search(r'^' + field + r'\s*=\s*$', config, re.M), 'Private build configuration rejected'
+          PY
       - name: Inspect toolchain
         run: |
           xcodebuild -version
           xcodebuild -showsdks
-          xcodebuild -list -project ReGlass.xcodeproj
-      - name: Compile unsigned device app
+          swift --version
+      - name: Test build tools and artifact privacy
         run: |
           set -euo pipefail
-          xcodebuild -project ReGlass.xcodeproj -scheme ReGlass \
+          python3 tools/noraglass/test_artifact_privacy.py
+          python3 tools/meta-tokens/test_extract_meta_tokens.py
+      - name: Generate project from source membership
+        env:
+          PROFILE: ${{ inputs.profile }}
+        run: |
+          set -euo pipefail
+          brew install xcodegen
+          xcodegen --version
+          if [ "$PROFILE" = minimal ]; then
+            xcodegen generate --spec project-nora.yml
+          else
+            xcodegen generate --spec project.yml
+          fi
+      - name: Compile unsigned device app
+        env:
+          PROFILE: ${{ inputs.profile }}
+        run: |
+          set -euo pipefail
+          PROJECT=ReGlass.xcodeproj
+          if [ "$PROFILE" = minimal ]; then PROJECT=NoraGlass.xcodeproj; fi
+          xcodebuild -project "$PROJECT" -list
+          xcodebuild -project "$PROJECT" -scheme ReGlass \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/NoraGlassBuild" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             REGLASS_ICLOUD=NO build
-      - name: Package unsigned IPA (no Meta tokens)
+      - name: Test Voice routing, audio handoff and private configuration on iOS
+        env:
+          PROFILE: ${{ inputs.profile }}
         run: |
           set -euo pipefail
-          APP="$RUNNER_TEMP/NoraGlassBuild/Build/Products/Release-iphoneos/ReGlass.app"
-          test -d "$APP"
-          mkdir -p "$RUNNER_TEMP/ipa/Payload" dist
-          ditto "$APP" "$RUNNER_TEMP/ipa/Payload/ReGlass.app"
-          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/dist/NoraGlass-unsigned.ipa" Payload)
-          shasum -a 256 dist/NoraGlass-unsigned.ipa > dist/NoraGlass-unsigned.ipa.sha256
-      - uses: actions/upload-artifact@v4
+          PROJECT=ReGlass.xcodeproj
+          if [ "$PROFILE" = minimal ]; then PROJECT=NoraGlass.xcodeproj; fi
+          xcrun simctl list devices available --json > "$RUNNER_TEMP/simulators.json"
+          SIMULATOR_UDID=$(python3 - "$RUNNER_TEMP/simulators.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          devices = json.loads(Path(sys.argv[1]).read_text())['devices']
+          candidates = [device['udid'] for runtime, group in devices.items()
+                        if '.iOS-27' in runtime for device in group
+                        if device.get('isAvailable') and device.get('name', '').startswith('iPhone')]
+          if not candidates:
+              raise SystemExit('No available iOS 27 iPhone simulator; inspect the runner image')
+          print(candidates[0])
+          PY
+          )
+          xcodebuild -project "$PROJECT" -scheme NoraGlassTests -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" -destination-timeout 120 \
+            -derivedDataPath "$RUNNER_TEMP/NoraGlassTests" \
+            -resultBundlePath "$RUNNER_TEMP/NoraGlassTests.xcresult" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ENABLE_TESTABILITY=YES \
+            REGLASS_ICLOUD=NO test
+      - name: Package token-free unsigned IPA and corresponding source
+        env:
+          PROFILE: ${{ inputs.profile }}
+        run: |
+          set -euo pipefail
+          ARGS=()
+          if [ "$PROFILE" = minimal ]; then ARGS+=(--minimal); fi
+          python3 tools/noraglass/package_unsigned.py \
+            "$RUNNER_TEMP/NoraGlassBuild/Build/Products/Release-iphoneos/ReGlass.app" "${ARGS[@]}"
+          git archive --format=zip --output=dist/NoraGlass-source.zip HEAD
+          xcodebuild -version > dist/toolchain.txt
+          swift --version >> dist/toolchain.txt
+          xcodegen --version >> dist/toolchain.txt
+          printf 'Unsigned compile checkpoint. Signing, installation, pairing and device behavior are unverified.\n' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: NoraGlass-unsigned
           path: dist/

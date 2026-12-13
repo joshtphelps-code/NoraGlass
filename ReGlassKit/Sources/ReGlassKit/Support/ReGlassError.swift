@@ -95,9 +95,9 @@ extension ReGlassError: LocalizedError {
         case .serialMismatch: return "Different glasses answered than the ones ReGlass set up."
         case .verificationIncomplete: return "ReGlass couldn't confirm the secure connection."
         case .wrongOwnerAccount: return "A different Meta account owns these glasses."
-        case .missingClientCredentials: return "This build of ReGlass has no Meta client credentials."
+        case .missingClientCredentials: return "No Meta client configuration is available. Import your own private configuration in NoraGlass before setup."
         case .missingSignInData:
-            return "This build is missing Meta sign-in data. Run tools/meta-tokens/extract_meta_tokens.py, then rebuild ReGlass."
+            return "Meta sign-in data is missing. Generate your own private runtime configuration with tools/meta-tokens/extract_meta_tokens.py --runtime-config, then import it in NoraGlass before setup."
         case .signInRequired: return "Sign in with Meta to continue."
         case .metaRejected(let status): return "Meta declined the request (HTTP \(status))."
         case .network: return "No connection to Meta. Check that your iPhone is online."

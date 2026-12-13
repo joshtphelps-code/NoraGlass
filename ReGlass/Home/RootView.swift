@@ -23,6 +23,7 @@ struct RootView: View {
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { NoraGlassQuickControls() }
         // A smooth hand-over between setup and the home; a plain cross-fade under Reduce Motion.
         .animation(reduceMotion ? .easeInOut(duration: 0.3) : .smooth(duration: 0.5), value: onboarding)
         // Light or Dark follows the system: every colour is a dynamic Theme token.

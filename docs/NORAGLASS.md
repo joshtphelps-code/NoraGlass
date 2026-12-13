@@ -1,0 +1,147 @@
+# NoraGlass development and device guide
+
+NoraGlass adds a ChatGPT Voice Shortcut route to ReGlass, followed by deliberate, local iPhone audio recording.
+The base revision is recorded in [NORAGLASS-UPSTREAM.txt](NORAGLASS-UPSTREAM.txt). Original AGPL-3.0 notices and
+third-party notices remain in place. Distribute corresponding source with any build; the manual workflow includes
+a source archive at the exact build revision.
+
+## What is implemented
+
+- Persistent **ChatGPT Voice** control before pairing or Meta sign-in. Default Shortcut: **Nora**, containing
+  ChatGPT's **Start voice conversation** action. No paid AI API is needed for this route.
+- Configurable routing of upstream action-button release, long release, touchpad hold, or assistant activation.
+  Only one selected source routes to Voice. A shared monotonic 1.5-second debounce suppresses repeat triggers.
+- Main-actor Shortcuts URL handoff with encoded names and visible accepted/declined state. Acceptance means iOS
+  accepted the URL, not that ChatGPT started Voice or selected the glasses' microphone/speakers.
+- Explicit upstream assistant fallback. Shortcut mode ends incoming assistant microphone turns instead of invoking
+  Claude or transcription. App-owned capture, queued announcements, delayed PCM playback, and audio-session holds
+  stop before external Voice or recording. Upstream lifecycle callbacks cannot reclaim a suspended session.
+- Optional foreground recording from the **iPhone built-in microphone**. No glasses recording gesture is assigned.
+  The owner confirms the Voice path was tested, then confirms permission for each session. Microphone permission,
+  start/stop sounds, persistent Stop control, local playback/delete/export, protected files, backup exclusion,
+  interruption/disconnect/background stopping and a one-hour limit are implemented. There is no automatic resume,
+  transcription or upload. iOS can suppress a stop sound during interruption; visible status remains.
+- Explicit runtime import of privately generated Meta client configuration and sign-in function data. The app
+  stores these encrypted using its device-only Keychain-backed Vault. The public build is configured to exclude both,
+  and packaging rejects known credential inputs. Import
+  itself does not sign in, pair, transfer ownership, or prove the supplied data's provenance.
+
+Implementation and source-level review do not establish device compatibility. Swift compilation, signing,
+installation and real-device checks must each have their own recorded outcome.
+
+## Build on GitHub Actions
+
+The fork's `.github/workflows/build-ios.yml` is **manual dispatch only**, uses the standard `xcode-27` runner,
+read-only repository permissions, a 30-minute timeout, no signing identity and no Meta secrets. It refuses to run
+in private repositories so a private runner cost decision cannot happen implicitly. Public standard-runner compute
+is free under GitHub's published billing terms; artifact storage has separate allowances. Artifacts expire in three
+days. No larger runner is used. See [GitHub billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+and [Xcode runner announcement](https://github.com/actions/runner-images/issues/15397).
+
+1. Authenticate the official GitHub CLI using `gh auth login --web`. Never paste passwords or tokens in chat.
+2. Fork `cro13/reglass` to the authenticated owner's account, and push the NoraGlass changes **only to that fork**.
+   Preserve an `upstream` remote and verify that `origin` names the owner's fork before pushing.
+3. Ensure the build workflow exists on the fork's default branch and Actions is enabled.
+4. Run `gh workflow run build-ios.yml --repo OWNER/FORK --ref main -f profile=minimal`.
+5. Inspect `gh run list`, then `gh run watch RUN_ID --repo OWNER/FORK --exit-status`. Correct actual build errors
+   using `gh run view RUN_ID --repo OWNER/FORK --log-failed`.
+6. Download `gh run download RUN_ID --repo OWNER/FORK -n NoraGlass-unsigned` and check the IPA's SHA-256.
+
+The workflow executes the Python helper/privacy tests and 12 hostless iOS simulator tests for Voice routing,
+delayed-playback handoff and runtime configuration. It does not rely on macOS compiling the whole iOS engine.
+It regenerates project membership with XcodeGen before compiling. Output contains the unsigned IPA,
+hash, manifest (source/upstream revisions, profile, unverified-device flag), source ZIP, toolchain version and notices.
+An unsigned IPA is a compile checkpoint. iOS cannot install it until correctly signed.
+
+The original starter baseline workflow was committed separately at `9b6fb4a5bd5d55ee0746c35e17b1d45dd5e4105d`.
+That revision builds the unchanged upstream app without the NoraGlass feature changes. It is available for a
+separate baseline dispatch after authentication; do not label it tested until an actual successful run exists.
+
+## Project generation and profiles
+
+- `xcodegen generate --spec project.yml`: full ReGlass project and widget, with NoraGlassCore added.
+- `xcodegen generate --spec project-nora.yml`: `NoraGlass.xcodeproj`, **ReGlass** scheme, app only, no widget,
+  iCloud, push entitlement or Time Sensitive Notifications entitlement. Bluetooth functionality is retained.
+
+The checked-in full `ReGlass.xcodeproj` includes the new sources and package reference. XcodeGen remains the
+canonical generator and CI always regenerates. Local `.xcconfig` overrides are ignored by git and forbidden in
+the public build. Free Personal Team signing is a candidate to test, not a verified entitlement/provisioning result.
+The shared `project-tests.yml` adds the `NoraGlassTests` scheme when XcodeGen runs; regenerate before running tests
+from a local checkout. Simulator tests do not verify physical glasses or installed-device behavior.
+
+## Private Meta configuration
+
+Read [Meta credentials](META-CREDENTIALS.md) and [Ownership](OWNERSHIP.md) before setup. Use only the owner's own
+verified Meta AI Android app and supported authentication. Do not use another person's client values. The existing
+helper's verification requirements remain in force; do not disable signature checks merely to get an export.
+
+From a private local directory, using Python and the helper:
+
+```powershell
+python tools/meta-tokens/extract_meta_tokens.py "C:\private\owned-meta-app.apk" --runtime-config "C:\private\nora-meta-config.json"
+```
+
+This option produces only the private runtime JSON instead of build-time credential files. Treat the JSON as a
+credential: keep it out of git, public artifacts, shared folders, logs and chat. On Windows the file inherits the
+destination folder's ACL; select a private folder. Transfer it directly to the iPhone through a trusted route, open
+NoraGlass settings → **Private Meta configuration**, and import it. Delete the external copy from Files and Recently
+Deleted after successful import. The app cannot remove that external file for the owner.
+
+Removing imported configuration does not sign out, erase owner keys or restore Meta AI ownership. Existing supported
+Meta account sign-in remains a separate step. Format validation does not establish actual sign-in success.
+
+## Windows signing and personal installation
+
+The owner must perform Apple authentication and iPhone trust/Developer Mode prompts. Obtain signing software only
+from [Sideloadly](https://sideloadly.io/) or [AltStore](https://altstore.io/). No installer was run or account created
+as part of source development. Confirm current tool support for iOS 27 and the IPA before installation.
+
+Start with the minimal app-only IPA. Sign it with the owner's Apple Account using the tool's supported flow; inspect
+the resulting provisioning, application identifier and entitlements. Free personal provisioning may expire after
+seven days or reject capabilities. Remove nonessential capabilities through the project profile instead of bypassing
+signing checks. Keep the same signing identity and bundle identifier for updates. Never place Apple credentials,
+certificates or provisioning secrets into the public Actions workflow.
+
+Before any device operation, record iOS version, glasses model/firmware and physical action-button menu. Do not reset,
+unpair, modify firmware, change wake words or install to a device without the owner's explicit step-specific consent.
+
+## Device acceptance record
+
+Record app commit, iOS version, firmware, date and actual results. All rows start **NOT TESTED**.
+
+| Check | Required observation | Initial state |
+|---|---|---|
+| Foreground on-screen Voice | Nora starts ChatGPT Voice without separate AI API credentials | NOT TESTED |
+| Physical action button | Exact decoded event and resulting Voice launch | NOT TESTED |
+| Touchpad hold | Tested independently; do not substitute for physical-button success | NOT TESTED |
+| Background / locked | Actual accepted/declined handoff and unlock requirement | NOT TESTED |
+| Idle / reconnect | No duplicate activation; reconnect resumes only the selected action | NOT TESTED |
+| ChatGPT audio route | Identify mic and speaker; hear reply in glasses; end conversation | NOT TESTED |
+| Recording start/stop | Permission, visible indicator, audible sounds, intended phone mic | NOT TESTED |
+| Recording interruptions | Disconnect/lock/call stops and finalizes; no automatic resume | NOT TESTED |
+| Recording management | Play, export by explicit selection, delete and inspect local outcome | NOT TESTED |
+| Recovery to Meta AI | Document supported restore without default factory reset | NOT TESTED |
+
+Source input path: `GlassesInputDecoder.kind` decodes existing service-28 pushes; `GlassesConnection.inputs()`
+broadcasts them; `ShortcutActionRouter.attach/received` performs the selected mapping. No protocol opcodes were added.
+The source comments say delivery depends on the glasses' app-manager mode. This does not prove Burbank delivery.
+Assistant `.wake` lacks reliable physical-source metadata, so it is separately selectable and labeled unknown.
+
+Media remote handlers were evaluated as a source-level alternative. Upstream deliberately avoids Now Playing and
+remote-command registration so it does not take music controls. That mechanism does not provide a verified passive
+physical-button listener. NoraGlass does not seize media controls or impersonate Siri.
+
+If iOS declines a background or locked launch, preserve the explicit failure and the **Hey Siri, Nora** fallback.
+Do not claim a notification or foreground-only path is button-only or locked-screen support. Foreground-only local
+recording and the absence of a second verified recording gesture are explicit prototype limits.
+
+## Ownership approval and recovery
+
+Before pressing **Transfer to ReGlass**, explain that Meta's signed handover can remove Meta AI's owner connection.
+Obtain explicit owner approval after the foreground Voice test, iOS/signing checks and recovery review. Upstream
+supports forgetting glasses / disabling Stay connected in ReGlass, then setting them up again in Meta AI. Consult
+the current upstream ownership guide for the actual device. No firmware changes or factory reset are a default
+recovery action. Physical setup and recovery remain owner-assisted and must be recorded as actual outcomes.
+
+Apple's supported URL format is documented in [Shortcuts URL schemes](https://support.apple.com/en-is/guide/shortcuts/apd624386f42/10.0/ios/27).
+Microphone permission uses [AVAudioApplication](https://developer.apple.com/documentation/avfaudio/avaudioapplication).

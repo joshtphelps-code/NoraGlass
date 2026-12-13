@@ -324,6 +324,19 @@ final class InterpreterSession: ObservableObject {
         }
     }
 
+    /// External Voice/recording must not wait for interpretation or a spoken closing line.
+    func stopForExternalAudio() {
+        waitTimer?.cancel()
+        waitingUntil = nil
+        stopRequested = true
+        stopCurrentListen?()
+        if let run = realTimeRun {
+            stopRealTime(run, ending: "external audio handoff", closing: false, hard: true)
+        } else if status == .waitingForWake {
+            status = .off
+        }
+    }
+
     /// Clears the last session's lines from the screen (they stay in Chats).
     func clear() {
         guard !isRunning else { return }

@@ -148,6 +148,8 @@ final class AssistantController: ObservableObject {
     private var claudeConversations: [(chat: UUID, conversation: ClaudeConversation)] = []
     private static let keptConversations = 12
     private var announcementTail: Task<AnnounceRoute, Never>?
+    private var announcementTasks: [UUID: Task<AnnounceRoute, Never>] = [:]
+    private var externalAudioSuspended = false
     private var announceDucked = false
     /// The real-time interpreter's dip is on (`interpreterDucking`): one dip however many times it's asked for.
     private var interpreterDucked = false
@@ -167,6 +169,11 @@ final class AssistantController: ObservableObject {
                                 tools: ConnectorRegistry.shared)
         audio = AssistantAudio(log: { log.add($0) })
         refreshKeys()
+        if ShortcutActionRouter.shared.mode == .shortcut {
+            externalAudioSuspended = true
+            for player in [typedPlayer, chatPlayer, turnPlayer, announcePlayer, testPlayer] { player.suspend() }
+            audio.suspendForExternalAudio()
+        }
         let center = NotificationCenter.default
         for name in [UIApplication.didBecomeActiveNotification, UIApplication.protectedDataDidBecomeAvailableNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -176,7 +183,7 @@ final class AssistantController: ObservableObject {
                 }
             })
         }
-        if hasAnthropicKey { prepareSpeech() }
+        if hasAnthropicKey, ShortcutActionRouter.shared.mode == .upstream { prepareSpeech() }
     }
 
     // MARK: The glasses' link
@@ -197,8 +204,10 @@ final class AssistantController: ObservableObject {
             self?.linkEnded(newLink)
         }
         updateKeepAlive()
-        requestSpeechPermissionIfNeeded()
-        if hasAnthropicKey { prepareSpeech() }
+        if ShortcutActionRouter.shared.mode == .upstream {
+            requestSpeechPermissionIfNeeded()
+            if hasAnthropicKey { prepareSpeech() }
+        }
     }
 
     /// The live connection is going away. Stops any turn on it.
@@ -227,7 +236,22 @@ final class AssistantController: ObservableObject {
             available = up
             if !up { voiceTurn?.stop(byGlasses: true) }
         case .wake(let turn):
-            startVoiceTurn(turn, on: link)
+            if ShortcutActionRouter.shared.mode == .shortcut {
+                // No transcriber, Claude call or recording is started in Shortcut mode. First release the glasses'
+                // assistant microphone; a wake event itself has no trustworthy physical-source metadata.
+                Task { [weak self] in
+                    await link.endTurn(turn)
+                    guard let self, let current = self.link, current === link else { return }
+                    ShortcutActionRouter.shared.assistantActivated()
+                }
+            } else if LocalRecordingController.shared.isRecording || LocalRecordingController.shared.isPreparing {
+                // A wake word must not seize the audio session from a deliberate recording.
+                log.add("NoraGlass: upstream activation declined while local recording is active")
+                Task { await link.endTurn(turn) }
+            } else {
+                resumeAfterExternalAudio()
+                startVoiceTurn(turn, on: link)
+            }
         case .micAudio(let turn, let samples):
             guard let current = voiceTurn, current.id == turn else { return }
             if InterpreterSession.shared.feedsGlassesMic {
@@ -276,6 +300,62 @@ final class AssistantController: ObservableObject {
     }
 
     // MARK: Voice turns
+
+    /// Stops app-owned capture/playback and releases the shared audio session before another audio owner starts.
+    /// It deliberately stays suspended until the user selects upstream mode or an upstream voice turn begins.
+    func prepareForExternalAudio() async {
+        externalAudioSuspended = true
+        for player in [typedPlayer, chatPlayer, turnPlayer, announcePlayer, testPlayer] { player.suspend() }
+        for task in announcementTasks.values { task.cancel() }
+        announcementTasks.removeAll()
+        audio.suspendForExternalAudio()
+        InterpreterSession.shared.stopForExternalAudio()
+        await stopLiveTranslationMicrophone()
+        if let turn = voiceTurn {
+            turn.stop(byGlasses: false)
+            turn.task?.cancel()
+            await turn.link.endTurn(turn.id)
+        }
+        stopTyped()
+        typedTask?.cancel()
+        stopChatReply()
+        reminderRun?.cancel()
+        reminderRun = nil
+        resetVoiceTest()
+        announcementTail?.cancel()
+        announcementTail = nil
+        typedPlayer.stop()
+        chatPlayer.stop()
+        turnPlayer.stop()
+        announcePlayer.stop()
+        testPlayer.stop()
+        audio.finishExternalAudioHandoff()
+        phase = .idle
+    }
+
+    func refreshNoraGlassMode() {
+        if ShortcutActionRouter.shared.mode == .upstream {
+            Task {
+                await LocalRecordingController.shared.prepareForVoiceHandoff()
+                guard ShortcutActionRouter.shared.mode == .upstream else { return }
+                resumeAfterExternalAudio()
+                updateKeepAlive()
+            }
+        } else {
+            Task {
+                guard ShortcutActionRouter.shared.mode == .shortcut else { return }
+                await prepareForExternalAudio()
+            }
+        }
+    }
+
+    func resumeAfterExternalAudio() {
+        guard ShortcutActionRouter.shared.mode == .upstream else { return }
+        externalAudioSuspended = false
+        for player in [typedPlayer, chatPlayer, turnPlayer, announcePlayer, testPlayer] { player.resume() }
+        audio.resumeAfterExternalAudio()
+        updateKeepAlive()
+    }
 
     private func startVoiceTurn(_ id: AssistantTurnID, on link: any GlassesAssistantLink) {
         if let previous = voiceTurn {
@@ -1146,15 +1226,20 @@ final class AssistantController: ObservableObject {
     @discardableResult
     func announce(_ text: String, phoneFallback: Bool = true, listenAfter: Bool = false,
                   glasses: Bool = true) async -> AnnounceRoute {
+        guard !externalAudioSuspended else { return .failed }
         let previous = announcementTail
+        let token = UUID()
         let task = Task { @MainActor [weak self] () -> AnnounceRoute in
             _ = await previous?.value
-            guard let self, !Task.isCancelled else { return .failed }
+            guard let self, !Task.isCancelled, !self.externalAudioSuspended else { return .failed }
             return await self.announceNow(text, phoneFallback: phoneFallback || !glasses, listenAfter: listenAfter,
                                           glasses: glasses)
         }
         announcementTail = task
-        return await task.value
+        announcementTasks[token] = task
+        let result = await task.value
+        announcementTasks.removeValue(forKey: token)
+        return result
     }
 
     private func announceNow(_ text: String, phoneFallback: Bool, listenAfter: Bool, glasses: Bool) async -> AnnounceRoute {
@@ -1162,7 +1247,7 @@ final class AssistantController: ObservableObject {
         while voiceTurn != nil, Date() < deadline, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(250))
         }
-        if Task.isCancelled {
+        if Task.isCancelled || externalAudioSuspended {
             log.add("Assistant: announcement stopped before it played")
             return .failed
         }
@@ -1438,7 +1523,7 @@ final class AssistantController: ObservableObject {
     // MARK: Private
 
     private func updateKeepAlive() {
-        audio.setKeepAlive(linked && hasAnthropicKey)
+        audio.setKeepAlive(linked && hasAnthropicKey && ShortcutActionRouter.shared.mode == .upstream)
     }
 
     private static func describe(_ error: Error) -> String {

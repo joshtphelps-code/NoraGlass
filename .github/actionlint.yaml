@@ -1,0 +1,6 @@
+paths:
+  .github/workflows/build-ios.yml:
+    ignore: []
+self-hosted-runner:
+  labels:
+    - xcode-27

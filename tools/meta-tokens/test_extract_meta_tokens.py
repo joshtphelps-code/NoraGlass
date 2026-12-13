@@ -44,7 +44,7 @@ LOOK_ALIKES = (
     "FRL|300000000000003|" + "ab" * 17,                # 34 hex digits: another shape
 )
 V2, V3 = 0x7109871A, 0xF05368C0
-CANNED_CERT = bytes.fromhex("3010") + b"reglass  test!!"  # stands in for a DER certificate: only its SHA-256 counts
+CANNED_CERT = bytes.fromhex("300f") + b"reglass  test!!"  # DER sequence length matches its 15-byte synthetic content
 FUNCTIONS = [(701, "bk.action.test.FakeFirst"), (4, "local.test.Fake"), (55, "bk.action.test.FakeSecond")]
 FUNCTION_TEXT = "4 local.test.Fake\n55 bk.action.test.FakeSecond\n701 bk.action.test.FakeFirst\n"
 
@@ -329,7 +329,8 @@ class ToolTestCase(unittest.TestCase):
 
     def assertWrote(self, path: Path | None = None):
         path = path or self.out
-        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         lines = path.read_text().splitlines()
         self.assertEqual([line for line in lines if not line.startswith("//")],
                          ["", f"REGLASS_META_HW_TOKEN = {HW}", f"REGLASS_META_AR_TOKEN = {AR}",
@@ -499,9 +500,13 @@ class EndToEndTests(ToolTestCase):
         self.assertIn("signature itself was NOT verified", stdout)
         for line in ("found HW token (length 52)", "found AR token (length 51)", "found FRL token (length 52)"):
             self.assertIn(line, stdout)
-        self.assertIn(f"Wrote {self.out} (mode 0600).", stdout)
+        if os.name == "nt":
+            self.assertIn(f"Wrote {self.out} (inherits this Windows folder's ACL; keep it private).", stdout)
+        else:
+            self.assertIn(f"Wrote {self.out} (mode 0600).", stdout)
         self.assertEqual(self.table.read_text(), FUNCTION_TEXT)
-        self.assertEqual(stat.S_IMODE(self.table.stat().st_mode), 0o600)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(self.table.stat().st_mode), 0o600)
         self.assertWrote()
         self.assertIn("from Meta AI 1.0.0.0.1 (com.facebook.stella)", self.out.read_text())
 
@@ -574,6 +579,7 @@ class EndToEndTests(ToolTestCase):
         self.assertWrote()
         self.assertEqual(sorted(p.name for p in self.out.parent.iterdir()), ["Secrets.xcconfig", tool.TABLE_NAME])
 
+    @unittest.skipIf(os.name == "nt", "POSIX mode/umask guarantee does not apply to Windows ACLs")
     def test_written_with_0600_despite_umask(self):
         apk = self.write("a.apk", self.signed_apk(self.base_entries()))
         previous = os.umask(0o277)  # would leave 0400 without the explicit chmod
@@ -700,6 +706,41 @@ class FunctionTableTests(ToolTestCase):
         self.assertEqual(self.table.read_text(), "old table\n")
 
 
+class RuntimeConfigurationTests(ToolTestCase):
+    def runtime(self, *options):
+        apk = self.write("a.apk", self.signed_apk(self.base_entries()))
+        destination = self.out.parent / "nora-meta-config.json"
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = tool.main([str(apk), "--runtime-config", str(destination), "--no-apksigner",
+                              "--assetlinks", str(self.links), *options])
+        self.assertNoTokenValues(stdout.getvalue() + stderr.getvalue())
+        return code, destination, stderr.getvalue()
+
+    def test_runtime_export_only_writes_valid_private_payload(self):
+        code, destination, error = self.runtime()
+        self.assertEqual(code, 0, error)
+        payload = json.loads(destination.read_text())
+        self.assertEqual(payload, dict(version=1, hardware=HW, accountRecovery=AR,
+                                       firstRunLogin=FRL, functionTable=FUNCTION_TEXT))
+        self.assertFalse(self.out.exists())
+        self.assertFalse(self.table.exists())
+
+    def test_runtime_refuses_signature_bypass_and_build_output(self):
+        for option in [("--skip-signature-check",), ("--out", str(self.out))]:
+            with self.subTest(option=option):
+                code, destination, error = self.runtime(*option)
+                self.assertEqual(code, tool.EXIT_INPUT, error)
+                self.assertFalse(destination.exists())
+
+    def test_runtime_never_overwrites_existing_file_without_force(self):
+        destination = self.out.parent / "nora-meta-config.json"
+        destination.write_text("existing private file")
+        code, _, error = self.runtime()
+        self.assertEqual(code, tool.EXIT_OUTPUT, error)
+        self.assertEqual(destination.read_text(), "existing private file")
+
+
 class XcconfigTests(unittest.TestCase):
     def test_format(self):
         text = tool.xcconfig_text({"HW": HW, "AR": AR, "FRL": FRL}, "1.0.0.0.1")
@@ -730,9 +771,11 @@ class ApksignerTests(ToolTestCase):
     def fake_apksigner(self, output: str, code: int = 0) -> Path:
         script = self.tmp / "bin" / "apksigner"
         script.parent.mkdir(exist_ok=True)
-        (self.tmp / "bin" / "output.txt").write_text(output)
-        script.write_text(f"#!/bin/sh\ncat '{self.tmp / 'bin' / 'output.txt'}'\nexit {code}\n")
+        # This path exercises real discovery/argument construction. Process results below are synthetic, never
+        # cryptographic verification; using a mock avoids depending on POSIX shebang execution on Windows.
+        script.write_text("synthetic apksigner test fixture\n")
         script.chmod(0o755)
+        self.apksigner_result = (output, code)
         return script
 
     def signer_output(self, digest: str, stamp: str = "00" * 32) -> str:
@@ -743,8 +786,24 @@ class ApksignerTests(ToolTestCase):
 
     def run_with(self, apksigner: Path, *argv: str):
         apk = self.write("a.apk", make_apk(self.base_entries()))  # the fake apksigner decides; no block needed
-        return self.run_tool(str(apk), "--apksigner", str(apksigner), "--assetlinks", str(self.links), *argv,
-                             builtin=False)
+        real_run = subprocess.run
+        calls = []
+
+        def run(command, **kwargs):
+            if command[0] != str(apksigner):
+                return real_run(command, **kwargs)
+            self.assertEqual(command, [str(apksigner), "verify", "--print-certs", str(apk)])
+            self.assertEqual(kwargs, dict(capture_output=True, text=True, timeout=900))
+            self.assertTrue(apk.is_file())
+            calls.append(command)
+            output, code = self.apksigner_result
+            return subprocess.CompletedProcess(command, code, stdout=output, stderr="")
+
+        with mock.patch.object(tool.subprocess, "run", side_effect=run):
+            result = self.run_tool(str(apk), "--apksigner", str(apksigner), "--assetlinks", str(self.links), *argv,
+                                   builtin=False)
+        self.assertEqual(len(calls), 1)
+        return result
 
     def test_matching_signer(self):
         code, stdout, stderr = self.run_with(self.fake_apksigner(self.signer_output(hashlib.sha256(self.cert).hexdigest())))
@@ -779,10 +838,13 @@ class ApksignerTests(ToolTestCase):
             tool_path.parent.mkdir(parents=True)
             tool_path.write_text("#!/bin/sh\n")
             tool_path.chmod(0o755)
-        environment = {"PATH": str(self.tmp / "empty"), "HOME": str(self.tmp / "home"),
-                       "ANDROID_HOME": str(self.tmp / "sdk")}
-        with mock.patch.dict(os.environ, environment, clear=False):
-            os.environ.pop("ANDROID_SDK_ROOT", None)
+        environment = dict(os.environ)
+        environment.update({"PATH": str(self.tmp / "empty"), "HOME": str(self.tmp / "home"),
+                            "ANDROID_HOME": str(self.tmp / "sdk")})
+        environment.pop("ANDROID_SDK_ROOT", None)
+        # Replace the lookup mapping only. Restoring the real process environment via patch.dict can delete
+        # empty-valued variables on Windows (notably GIT_CONFIG_VALUE_0), breaking later child processes.
+        with mock.patch.object(tool.os, "environ", environment):
             self.assertEqual(tool.find_apksigner(None, False), str(self.tmp / "sdk/build-tools/34.0.0/apksigner"))
             self.assertIsNone(tool.find_apksigner(None, True))
         with self.assertRaises(tool.Failure):
@@ -849,7 +911,10 @@ class GitIgnoreTests(ToolTestCase):
     def test_warns_when_not_ignored(self):
         if not shutil.which("git"):
             self.skipTest("git not available")
-        subprocess.run(["git", "init", "-q", str(self.out.parent)], check=True, capture_output=True)
+        # The fixture must not inherit a user's global Git template or require optional template hooks.
+        initialized = subprocess.run(["git", "-c", "init.templateDir=", "init", "-q", str(self.out.parent)],
+                                     capture_output=True, text=True)
+        self.assertEqual(initialized.returncode, 0, initialized.stderr)
         apk = str(self.write("a.apk", self.signed_apk(self.base_entries())))
         code, _, stderr = self.run_tool(apk)
         self.assertEqual(code, 0, stderr)

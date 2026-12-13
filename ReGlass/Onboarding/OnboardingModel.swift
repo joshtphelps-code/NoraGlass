@@ -308,8 +308,8 @@ final class OnboardingModel: ObservableObject {
         case .network?:
             return Problem(title: "No connection to Meta", message: "Check that your iPhone is online, then try again." + moved)
         case .missingClientCredentials?:
-            return Problem(title: "This build can't set up glasses",
-                           message: "This build has no Meta client credentials. Run the token script in tools/meta-tokens (see docs/META-CREDENTIALS.md), then rebuild ReGlass.",
+            return Problem(title: "Meta configuration needed",
+                           message: "Open NoraGlass settings, choose Private Meta configuration, and import your privately generated configuration. Keep that file private. You can test the Nora Shortcut without Meta setup.",
                            offerRetry: false)
         case .protocolFailure?, .missingSignInData?, .cancelled?, nil,
              // Wake word changes never happen during setup.

@@ -1,0 +1,60 @@
+# Minimal personal-signing candidate. Generate with: xcodegen generate --spec project-nora.yml
+# No widget, iCloud, push or Time Sensitive Notifications entitlement.
+name: NoraGlass
+include:
+  - project-tests.yml
+options:
+  deploymentTarget:
+    iOS: "27.0"
+  createIntermediateGroups: false
+packages:
+  ReGlassKit:
+    path: ReGlassKit
+  ReGlassAssistant:
+    path: ReGlassAssistant
+  NoraGlassCore:
+    path: NoraGlassCore
+targets:
+  ReGlass:
+    type: application
+    platform: iOS
+    configFiles:
+      Debug: Config.xcconfig
+      Release: Config.xcconfig
+    sources:
+      - path: ReGlass
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+    settings:
+      base:
+        PRODUCT_NAME: ReGlass
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.noraglass
+        CODE_SIGN_ENTITLEMENTS: ""
+        INFOPLIST_FILE: ReGlass/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+    dependencies:
+      - package: ReGlassKit
+        product: ReGlassKit
+      - package: ReGlassAssistant
+        product: ReGlassAssistant
+      - package: NoraGlassCore
+        product: NoraGlassCore
+schemes:
+  ReGlass:
+    build:
+      targets:
+        ReGlass: all
+    run:
+      config: Debug
+    archive:
+      config: Release

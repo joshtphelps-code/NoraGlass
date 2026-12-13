@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>ReGlass</string>
+	<string>NoraGlass</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -35,7 +35,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>ReGlass uses your location for local weather when you ask through your glasses.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>In the interpreter's Real time mode, ReGlass listens with your iPhone's microphone so it can translate the conversation while it talks.</string>
+	<string>NoraGlass uses your iPhone microphone for local audio recordings only after you explicitly start recording. The interpreter can also use it for Real time translation.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>ReGlass turns what you say to your glasses into text on this iPhone, so the assistant can answer.</string>
 	<key>NSSupportsLiveActivities</key>

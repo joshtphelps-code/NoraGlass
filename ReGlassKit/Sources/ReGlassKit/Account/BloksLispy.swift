@@ -8,21 +8,37 @@ indirect enum Expr {
 
 /// The function-id ↔ name table generated from the user's Meta AI APK.
 enum Functions {
-    private static let table: (byID: [Int: String], byName: [String: Int])? = {
-        guard let url = AccountResources.bloksFunctionMap,
-              let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+    typealias Table = (byID: [Int: String], byName: [String: Int])
+    private static let cached = Locked<Table?>(nil)
+
+    private static var table: Table? {
+        cached.withLock { value in
+            if let value { return value }
+            guard let text = AccountResources.bloksFunctionText else { return nil }
+            let parsed = parse(text)
+            value = parsed
+            return parsed
+        }
+    }
+
+    /// Called only after explicit import/removal, outside any active sign-in operation.
+    static func reload() { cached.withLock { $0 = nil } }
+
+    static func parse(_ text: String) -> Table? {
+        guard text.utf8.count <= 4 * 1024 * 1024 else { return nil }
         var byID: [Int: String] = [:]
         var byName: [String: Int] = [:]
         for line in text.split(whereSeparator: \.isNewline) {
             let parts = line.split(separator: " ", maxSplits: 1)
             guard parts.count == 2, let id = Int(parts[0]), id > 0,
-                  !parts[1].contains(where: \.isWhitespace) else { return nil }
+                  parts[1].utf8.count <= 512, !parts[1].contains(where: \.isWhitespace),
+                  byID.count < 50_000 else { return nil }
             let name = String(parts[1])
             guard byID.updateValue(name, forKey: id) == nil,
                   byName.updateValue(id, forKey: name) == nil else { return nil }
         }
         return byID.isEmpty ? nil : (byID, byName)
-    }()
+    }
     static var isAvailable: Bool { table != nil }
     static func id(_ name: String) -> Int? { table?.byName[name] }
     static func name(_ id: Int) -> String { table?.byID[id] ?? "unknown_function_\(id)" }
