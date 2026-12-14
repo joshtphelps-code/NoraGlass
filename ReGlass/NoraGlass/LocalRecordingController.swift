@@ -96,8 +96,13 @@ final class LocalRecordingController: NSObject, ObservableObject {
             problem = "Microphone access is off. Allow it in iPhone Settings to make a recording."
             return
         }
-        await AssistantController.shared.prepareForExternalAudio()
+        let released = await AssistantController.shared.prepareForExternalAudio()
         guard ticket == generation, UIApplication.shared.applicationState == .active else { return }
+        guard released else {
+            status = "Not recording."
+            problem = "Audio cleanup was canceled or superseded. End other audio and start again explicitly."
+            return
+        }
         stopPlayback()
         let session = AVAudioSession.sharedInstance()
         guard !session.isOtherAudioPlaying else {
@@ -213,15 +218,22 @@ final class LocalRecordingController: NSObject, ObservableObject {
 
     /// Normal Voice path: finalizes first, lets the audible stop cue finish, then releases the session before the
     /// URL handoff. A system interruption can suppress the cue; recording still stops and the status remains visible.
-    func prepareForVoiceHandoff() async {
+    @discardableResult
+    func prepareForVoiceHandoff() async -> Bool {
+        guard !handingOff else { return false }
         handingOff = true
         defer { handingOff = false }
         let wasRecording = isRecording
         stop(reason: "Saved before opening ChatGPT Voice.")
-        if wasRecording { try? await Task.sleep(for: .milliseconds(400)) }
+        let ticket = generation
+        if wasRecording {
+            do { try await Task.sleep(for: .milliseconds(400)) } catch { return false }
+        }
+        guard ticket == generation, !Task.isCancelled else { return false }
         cue?.stop()
         cue = nil
         releaseSession()
+        return true
     }
 
     /// Called before handing control to Shortcuts. Nothing waits, resumes, or plays over ChatGPT's microphone.
@@ -237,9 +249,13 @@ final class LocalRecordingController: NSObject, ObservableObject {
         cue?.stop()
         cue = nil
         problem = nil
-        await AssistantController.shared.prepareForExternalAudio()
+        let released = await AssistantController.shared.prepareForExternalAudio()
         guard ticket == generation, !isRecording, !isPreparing, !handingOff,
               UIApplication.shared.applicationState == .active else { return }
+        guard released else {
+            problem = "Audio cleanup was canceled or superseded. Try playback again explicitly."
+            return
+        }
         do {
             stopPlayback()
             let session = AVAudioSession.sharedInstance()

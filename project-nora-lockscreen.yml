@@ -1,0 +1,37 @@
+# Same app identity and private local data as the minimal profile, with a plain WidgetKit extension.
+# No App Groups, iCloud, push, or additional signing entitlements.
+include:
+  - project-nora.yml
+targets:
+  ReGlass:
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) NORAGLASS_LOCK_SCREEN_WIDGET"
+    dependencies:
+      - target: NoraGlassWidgets
+  NoraGlassWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "27.0"
+    sources:
+      - path: NoraGlassWidgets
+        excludes:
+          - Info.plist
+          - README.md
+    settings:
+      base:
+        PRODUCT_NAME: NoraGlassWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.noraglass.norawidgets
+        CODE_SIGN_ENTITLEMENTS: ""
+        INFOPLIST_FILE: NoraGlassWidgets/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "0.1.2"
+        CURRENT_PROJECT_VERSION: "4"
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"

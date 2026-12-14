@@ -13,6 +13,10 @@ a source archive at the exact build revision.
   Only one selected source routes to Voice. A shared monotonic 1.5-second debounce suppresses repeat triggers.
 - Main-actor Shortcuts URL handoff with encoded names and visible accepted/declined state. Acceptance means iOS
   accepted the URL, not that ChatGPT started Voice or selected the glasses' microphone/speakers.
+- Incoming activation diagnostics record receipt date and app state before waiting for microphone-turn cleanup.
+  A finite background task protects an already received handoff, with a ten-second deadline and stale-result guards.
+  It cannot wake a suspended app, extend execution indefinitely, or authorize a background external-app launch.
+  Stored previous diagnostics are labeled as previous; background and locked operation need real-device tests.
 - Explicit upstream assistant fallback. Shortcut mode ends incoming assistant microphone turns instead of invoking
   Claude or transcription. App-owned capture, queued announcements, delayed PCM playback, and audio-session holds
   stop before external Voice or recording. Upstream lifecycle callbacks cannot reclaim a suspended session.
@@ -23,6 +27,10 @@ a source archive at the exact build revision.
   start/stop sounds, persistent Stop control, local playback/delete/export, protected files, backup exclusion,
   interruption/disconnect/background stopping and a one-hour limit are implemented. There is no automatic resume,
   transcription or upload. iOS can suppress a stop sound during interruption; visible status remains.
+- The optional **lockscreen** build embeds NoraGlass's circular and rectangular **Nora shortcut** widgets.
+  Choose the existing Nora shortcut in the system widget editor. Its button uses iOS 27's system shortcut intent,
+  independently of NoraGlass's Bluetooth listener. iOS may require unlocking. This is a user-tapped entry point;
+  it does not establish automatic background glasses activation or initiate local recording.
 - Explicit runtime import of privately generated Meta client configuration and sign-in function data. The app
   stores these encrypted using its device-only Keychain-backed Vault. The public build is configured to exclude both,
   and packaging rejects known credential inputs. Import
@@ -49,7 +57,7 @@ and [Xcode runner announcement](https://github.com/actions/runner-images/issues/
    using `gh run view RUN_ID --repo OWNER/FORK --log-failed`.
 6. Download `gh run download RUN_ID --repo OWNER/FORK -n NoraGlass-unsigned` and check the IPA's SHA-256.
 
-The workflow executes the Python helper/privacy tests and 17 hostless iOS simulator tests for Voice routing,
+The workflow executes the Python helper/privacy tests and hostless iOS simulator tests for Voice routing,
 delayed-playback handoff and runtime configuration. It does not rely on macOS compiling the whole iOS engine.
 It regenerates project membership with XcodeGen before compiling. Output contains the unsigned IPA,
 hash, manifest (source/upstream revisions, profile, unverified-device flag), source ZIP, toolchain version and notices.
@@ -64,12 +72,35 @@ separate baseline dispatch after authentication; do not label it tested until an
 - `xcodegen generate --spec project.yml`: full ReGlass project and widget, with NoraGlassCore added.
 - `xcodegen generate --spec project-nora.yml`: `NoraGlass.xcodeproj`, **ReGlass** scheme, app only, no widget,
   iCloud, push entitlement or Time Sensitive Notifications entitlement. Bluetooth functionality is retained.
+- `xcodegen generate --spec project-nora-lockscreen.yml`: same app identity, **NoraGlass 0.1.2 (4)**, plus the
+  `NoraGlassWidgets.appex` WidgetKit extension. No App Groups or additional entitlements. Use
+  `gh workflow run build-ios.yml --ref main -f profile=lockscreen` for this edition. The original **minimal**
+  profile remains an app-only fallback. Packaging verifies the widget's identifier, versions and executable.
 
 The checked-in full `ReGlass.xcodeproj` includes the new sources and package reference. XcodeGen remains the
 canonical generator and CI always regenerates. Local `.xcconfig` overrides are ignored by git and forbidden in
 the public build. Free Personal Team signing is a candidate to test, not a verified entitlement/provisioning result.
 The shared `project-tests.yml` adds the `NoraGlassTests` scheme when XcodeGen runs; regenerate before running tests
 from a local checkout. Simulator tests do not verify physical glasses or installed-device behavior.
+
+### Add the Lock Screen widget
+
+An immediate alternative requires no NoraGlass update: customize the Lock Screen, replace one bottom control
+with **Shortcut**, then **Choose → Nora**. This uses Apple's Shortcuts control. See Apple's
+[Lock Screen controls guide](https://support.apple.com/guide/iphone/iph4d0e6c351/ios) and
+[Shortcuts controls release notes](https://support.apple.com/en-us/121131). Check authentication and Voice/audio
+behavior on the actual iPhone; a control is a user-tapped entry point, not automatic background glasses activation.
+
+Sign and install the **lockscreen** IPA as an update using the same Apple ID and bundle identity as the existing
+NoraGlass app. Keep `NoraGlassWidgets.appex` when the signing tool offers removal of extensions or PlugIns.
+Do not uninstall the existing app to try the update. Actual free-team widget signing and installation must be
+recorded separately from compilation; use the app-only fallback if the signing tool cannot retain the extension.
+
+Customize the iPhone Lock Screen, add **NoraGlass → Nora shortcut**, and pick a circular or rectangular widget.
+Tap the added widget in the editor and choose the existing **Nora** shortcut in **Shortcut**, then finish editing.
+Tap its waveform button, authenticate if requested, and verify ChatGPT Voice plus reply output through the glasses.
+An unconfigured widget shows setup guidance and has no action. The selection is managed by iOS and is separate
+from the shortcut-name field in NoraGlass. See [widget details](../NoraGlassWidgets/README.md).
 
 ## Private Meta configuration
 

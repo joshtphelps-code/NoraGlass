@@ -47,6 +47,64 @@ class ArtifactPrivacyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "private runtime data"):
             validate_app(self.app, True)
 
+    def make_widget(self):
+        self.info.update(CFBundleIdentifier="com.example.noraglass",
+                         CFBundleShortVersionString="0.1.2", CFBundleVersion="4")
+        self.write_info()
+        path = self.app / "PlugIns" / "NoraGlassWidgets.appex"
+        path.mkdir(parents=True)
+        widget = {**{key: self.info[key] for key in ("MinimumOSVersion", "CFBundleShortVersionString", "CFBundleVersion")},
+                  "CFBundleIdentifier": self.info["CFBundleIdentifier"] + ".norawidgets",
+                  "CFBundleExecutable": "NoraGlassWidgets",
+                  "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}}
+        (path / "Info.plist").write_bytes(plistlib.dumps(widget))
+        (path / "NoraGlassWidgets").write_bytes(b"test executable")
+        return path, widget
+
+    def test_lockscreen_requires_embedded_widget(self):
+        with self.assertRaisesRegex(ValueError, "exactly the NoraGlass widget"):
+            validate_app(self.app, False, True)
+        self.make_widget()
+        self.assertEqual(validate_app(self.app, False, True)["CFBundleVersion"], "4")
+        with self.assertRaisesRegex(ValueError, "embeds extensions"):
+            validate_app(self.app, True)
+
+    def test_widget_private_meta_values_rejected(self):
+        path, widget = self.make_widget()
+        for field in TOKEN_FIELDS:
+            with self.subTest(field=field):
+                widget[field] = "private-widget-placeholder"
+                (path / "Info.plist").write_bytes(plistlib.dumps(widget))
+                with self.assertRaisesRegex(ValueError, "refusing public artifact") as error:
+                    validate_app(self.app, False, True)
+                self.assertNotIn("private-widget-placeholder", str(error.exception))
+                widget.pop(field)
+
+    def test_widget_bundle_identity_versions_and_type_must_match(self):
+        path, widget = self.make_widget()
+        for key, wrong in [("CFBundleIdentifier", "com.unrelated.widget"),
+                           ("CFBundleVersion", "3"), ("CFBundleShortVersionString", "0.1.1"),
+                           ("MinimumOSVersion", "28.0"),
+                           ("NSExtension", {"NSExtensionPointIdentifier": "wrong"})]:
+            with self.subTest(key=key):
+                modified = {**widget, key: wrong}
+                (path / "Info.plist").write_bytes(plistlib.dumps(modified))
+                with self.assertRaises(ValueError):
+                    validate_app(self.app, False, True)
+
+    def test_widget_requires_its_executable_and_no_extra_extensions(self):
+        path, _ = self.make_widget()
+        executable = path / "NoraGlassWidgets"
+        executable.unlink()
+        with self.assertRaisesRegex(ValueError, "executable is missing"):
+            validate_app(self.app, False, True)
+        executable.write_bytes(b"test executable")
+        extra = path.parent / "Unexpected.appex"
+        extra.mkdir()
+        (extra / "Info.plist").write_bytes(plistlib.dumps({}))
+        with self.assertRaisesRegex(ValueError, "exactly the NoraGlass widget"):
+            validate_app(self.app, False, True)
+
 
 if __name__ == "__main__":
     unittest.main()

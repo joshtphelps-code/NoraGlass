@@ -150,6 +150,7 @@ final class AssistantController: ObservableObject {
     private var announcementTail: Task<AnnounceRoute, Never>?
     private var announcementTasks: [UUID: Task<AnnounceRoute, Never>] = [:]
     private var externalAudioSuspended = false
+    private var externalAudioPreparation: UInt64 = 0
     private var announceDucked = false
     /// The real-time interpreter's dip is on (`interpreterDucking`): one dip however many times it's asked for.
     private var interpreterDucked = false
@@ -237,12 +238,12 @@ final class AssistantController: ObservableObject {
             if !up { voiceTurn?.stop(byGlasses: true) }
         case .wake(let turn):
             if ShortcutActionRouter.shared.mode == .shortcut {
-                // No transcriber, Claude call or recording is started in Shortcut mode. First release the glasses'
-                // assistant microphone; a wake event itself has no trustworthy physical-source metadata.
-                Task { [weak self] in
+                // Observe before awaiting turn closure, so delayed cleanup is distinguishable from no received input.
+                // No transcriber/Claude/recording starts; the router closes this turn before any selected handoff.
+                ShortcutActionRouter.shared.assistantActivated { [weak self] in
                     await link.endTurn(turn)
-                    guard let self, let current = self.link, current === link else { return }
-                    ShortcutActionRouter.shared.assistantActivated()
+                    guard let self, let current = self.link, current === link else { return false }
+                    return true
                 }
             } else if LocalRecordingController.shared.isRecording || LocalRecordingController.shared.isPreparing {
                 // A wake word must not seize the audio session from a deliberate recording.
@@ -303,7 +304,10 @@ final class AssistantController: ObservableObject {
 
     /// Stops app-owned capture/playback and releases the shared audio session before another audio owner starts.
     /// It deliberately stays suspended until the user selects upstream mode or an upstream voice turn begins.
-    func prepareForExternalAudio() async {
+    @discardableResult
+    func prepareForExternalAudio() async -> Bool {
+        externalAudioPreparation &+= 1
+        let preparation = externalAudioPreparation
         externalAudioSuspended = true
         for player in [typedPlayer, chatPlayer, turnPlayer, announcePlayer, testPlayer] { player.suspend() }
         for task in announcementTasks.values { task.cancel() }
@@ -311,10 +315,14 @@ final class AssistantController: ObservableObject {
         audio.suspendForExternalAudio()
         InterpreterSession.shared.stopForExternalAudio()
         await stopLiveTranslationMicrophone()
+        // A timed-out handoff may still be awaiting an unstructured transport send. It must not later stop
+        // players or deactivate the session after a newer recorder/Voice preparation or upstream resume.
+        guard !Task.isCancelled, preparation == externalAudioPreparation, externalAudioSuspended else { return false }
         if let turn = voiceTurn {
             turn.stop(byGlasses: false)
             turn.task?.cancel()
             await turn.link.endTurn(turn.id)
+            guard !Task.isCancelled, preparation == externalAudioPreparation, externalAudioSuspended else { return false }
         }
         stopTyped()
         typedTask?.cancel()
@@ -331,12 +339,13 @@ final class AssistantController: ObservableObject {
         testPlayer.stop()
         audio.finishExternalAudioHandoff()
         phase = .idle
+        return true
     }
 
     func refreshNoraGlassMode() {
         if ShortcutActionRouter.shared.mode == .upstream {
             Task {
-                await LocalRecordingController.shared.prepareForVoiceHandoff()
+                guard await LocalRecordingController.shared.prepareForVoiceHandoff() else { return }
                 guard ShortcutActionRouter.shared.mode == .upstream else { return }
                 resumeAfterExternalAudio()
                 updateKeepAlive()
@@ -351,6 +360,7 @@ final class AssistantController: ObservableObject {
 
     func resumeAfterExternalAudio() {
         guard ShortcutActionRouter.shared.mode == .upstream else { return }
+        externalAudioPreparation &+= 1
         externalAudioSuspended = false
         for player in [typedPlayer, chatPlayer, turnPlayer, announcePlayer, testPlayer] { player.resume() }
         audio.resumeAfterExternalAudio()

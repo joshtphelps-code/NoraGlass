@@ -36,7 +36,7 @@ struct NoraGlassView: View {
                         }
                     }
                 }
-                Text("Action button and touchpad compatibility are unverified on this device.")
+                Text("Choose the event that works on your glasses. Button and touchpad events can differ by device.")
                     .font(.footnote)
                 Text(router.lastInput).font(.footnote)
             } header: {
@@ -44,6 +44,14 @@ struct NoraGlassView: View {
             } footer: {
                 Text("Only events the glasses actually send can activate Voice. Assistant activation may come from a wake word or touchpad. iOS may require foreground access and unlocking. The Siri Shortcut remains available. Upstream mode restores ReGlass’s configured assistant and may require its own API key.")
             }
+
+            #if NORAGLASS_LOCK_SCREEN_WIDGET
+            Section("Lock Screen Voice") {
+                Text("Add NoraGlass’s Nora shortcut widget while customizing your iPhone Lock Screen. Tap the widget in the editor and choose your existing Nora in Shortcut.")
+                Text("Tap the widget to start Voice. iOS may ask you to unlock. Widget actions are separate from the glasses’ background trigger.")
+                    .font(.footnote)
+            }
+            #endif
 
             Section {
                 NavigationLink("Recordings", destination: LocalRecordingsView())
