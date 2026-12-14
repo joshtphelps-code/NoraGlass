@@ -16,6 +16,8 @@ a source archive at the exact build revision.
 - Explicit upstream assistant fallback. Shortcut mode ends incoming assistant microphone turns instead of invoking
   Claude or transcription. App-owned capture, queued announcements, delayed PCM playback, and audio-session holds
   stop before external Voice or recording. Upstream lifecycle callbacks cannot reclaim a suspended session.
+- Playback engines are created only for permitted, nonempty audio after the first-audio callback. Empty, cancelled
+  and suspended paths stay idle; deterministic backend probes test these guards without simulator audio hardware.
 - Optional foreground recording from the **iPhone built-in microphone**. No glasses recording gesture is assigned.
   The owner confirms the Voice path was tested, then confirms permission for each session. Microphone permission,
   start/stop sounds, persistent Stop control, local playback/delete/export, protected files, backup exclusion,
@@ -47,7 +49,7 @@ and [Xcode runner announcement](https://github.com/actions/runner-images/issues/
    using `gh run view RUN_ID --repo OWNER/FORK --log-failed`.
 6. Download `gh run download RUN_ID --repo OWNER/FORK -n NoraGlass-unsigned` and check the IPA's SHA-256.
 
-The workflow executes the Python helper/privacy tests and 12 hostless iOS simulator tests for Voice routing,
+The workflow executes the Python helper/privacy tests and 17 hostless iOS simulator tests for Voice routing,
 delayed-playback handoff and runtime configuration. It does not rely on macOS compiling the whole iOS engine.
 It regenerates project membership with XcodeGen before compiling. Output contains the unsigned IPA,
 hash, manifest (source/upstream revisions, profile, unverified-device flag), source ZIP, toolchain version and notices.

@@ -4,16 +4,22 @@ import Foundation
 /// Plays a reply (24 kHz mono Int16 PCM) through the iPhone's current audio route: its speaker, the glasses when
 /// they're connected as headphones, or the car. The app owns the audio session (category, ducking); this only plays.
 public final class PCMPlayer: @unchecked Sendable {
-    private let engine = AVAudioEngine()
-    private let node = AVAudioPlayerNode()
-    private let format = AVAudioFormat(standardFormatWithSampleRate: PCM.replyRate, channels: 1)!
+    typealias BackendFactory = @Sendable () throws -> any PCMPlaybackBackend
+
+    private let makeBackend: BackendFactory
+    private var backend: (any PCMPlaybackBackend)?
     private let lock = NSLock()
     private var generation: UInt64 = 0
     private var suspended = false
 
-    public init() {
-        engine.attach(node)
-        engine.connect(node, to: engine.mainMixerNode, format: format)
+    public convenience init() {
+        self.init(makeBackend: { AudioEnginePlaybackBackend() })
+    }
+
+    /// An injected backend keeps handoff tests independent of simulator audio services. The factory stays dormant
+    /// until a nonempty chunk has passed the first-audio callback and all current playback guards.
+    init(makeBackend: @escaping BackendFactory) {
+        self.makeBackend = makeBackend
     }
 
     /// Plays `audio` to the end and returns the seconds played. `beforeFirstAudio` is awaited when the first samples
@@ -29,23 +35,21 @@ public final class PCMPlayer: @unchecked Sendable {
         let tracker = PlaybackTracker()
         var samples = 0
         var longest = 0
+        var preparedFirstAudio = false
         do {
             try await withTaskCancellationHandler {
                 for try await chunk in audio {
                     try Task.checkCancellation()
-                    guard !chunk.isEmpty, let buffer = floatBuffer(chunk) else { continue }
-                    if samples == 0 {
+                    guard !chunk.isEmpty else { continue }
+                    if !preparedFirstAudio {
                         await beforeFirstAudio()
+                        preparedFirstAudio = true
                     }
                     try Task.checkCancellation()
-                    try startIfNeeded(token)   // also validates a stop/handoff during the first-audio callback
+                    // Validates again after the await and creates no audio objects for blocked or stale callbacks.
+                    guard try enqueue(chunk, token: token, tracker: tracker) else { continue }
                     samples += chunk.count
                     longest = max(longest, chunk.count)
-                    tracker.scheduled()
-                    try lock.withLock {
-                        guard !suspended, generation == token else { throw CancellationError() }
-                        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in tracker.played() }
-                    }
                 }
                 // A route change (the car switched off) can stop the engine with buffers still scheduled. If they
                 // never report played, the wait ends once nothing has played for longer than the longest buffer.
@@ -75,8 +79,7 @@ public final class PCMPlayer: @unchecked Sendable {
     public func stop() {
         lock.withLock {
             generation &+= 1
-            node.stop()
-            engine.stop()
+            backend?.stop()
         }
     }
 
@@ -85,30 +88,78 @@ public final class PCMPlayer: @unchecked Sendable {
         lock.withLock {
             suspended = true
             generation &+= 1
-            node.stop()
-            engine.stop()
+            backend?.stop()
         }
     }
 
     public func resume() { lock.withLock { suspended = false } }
 
-    private func startIfNeeded(_ token: UInt64) throws {
+    private func enqueue(_ samples: [Int16], token: UInt64, tracker: PlaybackTracker) throws -> Bool {
         try lock.withLock {
             guard !suspended, generation == token else { throw CancellationError() }
-            if !engine.isRunning {
-                engine.prepare()
-                try engine.start()
+            try Task.checkCancellation()
+            let output: any PCMPlaybackBackend
+            if let backend {
+                output = backend
+            } else {
+                let made = try makeBackend()
+                backend = made
+                output = made
             }
-            if !node.isPlaying { node.play() }
+            try Task.checkCancellation()
+            // Completion can be synchronous for a test backend, so account before handing it a buffer.
+            tracker.scheduled()
+            do {
+                let accepted = try output.enqueue(samples, played: { tracker.played() })
+                if !accepted { tracker.played() }
+                return accepted
+            } catch {
+                tracker.played()
+                throw error
+            }
         }
     }
 
     private func halt(_ token: UInt64) {
         lock.withLock {
             guard generation == token else { return }
-            node.stop()
-            engine.stop()
+            backend?.stop()
         }
+    }
+}
+
+/// Called only while PCMPlayer holds its playback lock. No live engine is required for deterministic guard tests.
+protocol PCMPlaybackBackend: AnyObject, Sendable {
+    /// Returns false when no buffer could be prepared. On acceptance, `played` runs after the buffer is heard.
+    func enqueue(_ samples: [Int16], played: @escaping @Sendable () -> Void) throws -> Bool
+    func stop()
+}
+
+/// The real backend is allocated lazily, once the app actually has permitted audio to play.
+private final class AudioEnginePlaybackBackend: PCMPlaybackBackend, @unchecked Sendable {
+    private let engine = AVAudioEngine()
+    private let node = AVAudioPlayerNode()
+    private let format = AVAudioFormat(standardFormatWithSampleRate: PCM.replyRate, channels: 1)!
+
+    init() {
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: format)
+    }
+
+    func enqueue(_ samples: [Int16], played: @escaping @Sendable () -> Void) throws -> Bool {
+        guard let buffer = floatBuffer(samples) else { return false }
+        if !engine.isRunning {
+            engine.prepare()
+            try engine.start()
+        }
+        if !node.isPlaying { node.play() }
+        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in played() }
+        return true
+    }
+
+    func stop() {
+        node.stop()
+        engine.stop()
     }
 
     private func floatBuffer(_ samples: [Int16]) -> AVAudioPCMBuffer? {
