@@ -94,6 +94,14 @@ When configuration is missing, the Meta sign-in page offers **Set Up Meta Sign-i
 After a successful import, **Continue with Email** becomes available without restarting the app. Importing does
 not start sign-in or the ownership handover. The persistent ChatGPT Voice Shortcut control remains available.
 
+For a direct USB transfer, install NoraGlass 0.1.1 or later, open **Private Meta configuration**, and confirm
+**USB import folder prepared**. Keep the iPhone unlocked. In iTunes, select the device, then **File Sharing →
+NoraGlass → Add**, and copy only `nora-meta-config.json`. In the app's importer, choose **On My iPhone → NoraGlass**
+and select that file. Documents is a staging folder: the app applies file protection and backup exclusion at launch
+and when preparing/importing, then keeps the imported configuration encrypted elsewhere. After a successful import,
+delete the plaintext staging copy from Files and Recently Deleted. Other Files-provider locations are outside this
+folder's protection. Record actual USB transfer and import results separately from compilation.
+
 ## Windows signing and personal installation
 
 The owner must perform Apple authentication and iPhone trust/Developer Mode prompts. Obtain signing software only

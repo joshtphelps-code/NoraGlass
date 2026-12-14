@@ -14,7 +14,10 @@ final class MetaConfigurationReadiness: ObservableObject {
     }
 
     @Published private var snapshot: Snapshot
+    @Published private(set) var usbImportFolderReady = false
+    @Published private(set) var usbImportFolderProblem: String?
     private var observers: [NSObjectProtocol] = []
+    private static let stagedConfigurationName = "nora-meta-config.json"
 
     var canSignIn: Bool { snapshot.canSignIn }
     var hasImportedConfiguration: Bool { snapshot.hasImportedConfiguration }
@@ -30,6 +33,7 @@ final class MetaConfigurationReadiness: ObservableObject {
     }
 
     func refresh() {
+        prepareUSBImportFolder()
         let current = Self.readSnapshot()
         if snapshot != current { snapshot = current }
     }
@@ -48,6 +52,60 @@ final class MetaConfigurationReadiness: ObservableObject {
         Snapshot(canSignIn: MetaClient.isConfigured && MetaClient.signInDataError == nil,
                  hasImportedConfiguration: MetaClient.hasImportedConfiguration)
     }
+
+    /// Documents is used only for owner-managed USB staging. No file contents, paths or names are exposed in status.
+    /// Exclusion is an OS backup preference, not a guarantee; repeat it after transfers and before importing.
+    func prepareUSBImportFolder() {
+        guard Bundle.main.object(forInfoDictionaryKey: "UIFileSharingEnabled") as? Bool == true,
+              Bundle.main.object(forInfoDictionaryKey: "LSSupportsOpeningDocumentsInPlace") as? Bool == true else {
+            if usbImportFolderReady { usbImportFolderReady = false }
+            let message = "This app build isn't enabled for USB file import. Install the latest NoraGlass update."
+            if usbImportFolderProblem != message { usbImportFolderProblem = message }
+            return
+        }
+        do {
+            let manager = FileManager.default
+            let directory = try manager.url(for: .documentDirectory, in: .userDomainMask,
+                                            appropriateFor: nil, create: true)
+            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Self.protectStagingItem(directory)
+            // Only the explicitly named staging file is touched. Other Documents and provider files are unchanged.
+            let staged = directory.appendingPathComponent(Self.stagedConfigurationName)
+            if manager.fileExists(atPath: staged.path) {
+                let values = try staged.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                guard values.isRegularFile == true, values.isSymbolicLink != true else {
+                    throw USBImportPreparation.unavailable
+                }
+                try Self.protectStagingItem(staged)
+            }
+            if !usbImportFolderReady { usbImportFolderReady = true }
+            if usbImportFolderProblem != nil { usbImportFolderProblem = nil }
+        } catch {
+            if usbImportFolderReady { usbImportFolderReady = false }
+            let message = "The USB import folder isn't ready. Keep this iPhone unlocked and try preparing it again before copying the private file."
+            if usbImportFolderProblem != message { usbImportFolderProblem = message }
+        }
+    }
+
+    private static func protectStagingItem(_ item: URL) throws {
+        let manager = FileManager.default
+        try manager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: item.path)
+        var protectedItem = item
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try protectedItem.setResourceValues(values)
+        // Read back through a fresh URL rather than trusting cached resource values.
+        let check = URL(fileURLWithPath: item.path)
+        let excluded = try check.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+        let attributes = try manager.attributesOfItem(atPath: item.path)
+        let protection = (attributes[.protectionKey] as? FileProtectionType)?.rawValue
+            ?? (attributes[.protectionKey] as? String)
+        guard excluded == true, protection == FileProtectionType.complete.rawValue else {
+            throw USBImportPreparation.unavailable
+        }
+    }
+
+    private enum USBImportPreparation: Error { case unavailable }
 }
 
 /// A private, explicit import. Never renders credentials or logs file names, paths, or decoding errors.
@@ -80,6 +138,18 @@ struct MetaConfigurationView: View {
                         .disabled(busy)
                 }
             }
+            Section("Private USB transfer") {
+                Label(configuration.usbImportFolderReady ? "USB import folder prepared" : "USB import folder not ready",
+                      systemImage: configuration.usbImportFolderReady ? "checkmark.shield" : "exclamationmark.triangle")
+                Text("Before copying the private setup file over USB, open NoraGlass and confirm the folder is prepared. Then copy the file into NoraGlass's shared files and import it using the button above.")
+                    .font(.footnote)
+                Text("Preparation marks this folder to stay out of backups and protects it while the iPhone is locked. Backup exclusion is a system preference, not a guarantee. Other Files locations are outside this preparation.")
+                    .font(.footnote)
+                if let problem = configuration.usbImportFolderProblem {
+                    Text(problem).foregroundStyle(.orange)
+                }
+                Button("Prepare USB Import Folder") { configuration.prepareUSBImportFolder() }
+            }
             Section {
                 Text("Import only data from your own verified copy of Meta AI. The app validates its format, not its provenance. Imported data stays encrypted on this device with a Keychain key and is excluded from backup. Importing does not sign in or change ownership. Delete the transferred JSON from Files and Recently Deleted after a successful import; the app cannot delete that external copy for you.")
                     .font(.footnote)
@@ -97,6 +167,7 @@ struct MetaConfigurationView: View {
                     message = "Finish the current sign-in or glasses operation, then import the file."
                     return
                 }
+                configuration.prepareUSBImportFolder()
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 do {

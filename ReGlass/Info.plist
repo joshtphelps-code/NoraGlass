@@ -22,6 +22,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>ReGlass sets alarms when you ask by voice.</string>
 	<key>NSAppleMusicUsageDescription</key>

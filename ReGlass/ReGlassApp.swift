@@ -29,6 +29,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        // Prepare the private USB staging folder before the owner transfers anything into Documents.
+        MetaConfigurationReadiness.shared.prepareUSBImportFolder()
         let restoring = (launchOptions?[.bluetoothCentrals] as? [String])?.contains(GlassesBluetooth.restoreIdentifier) == true
         let glasses = GlassesController.shared
         AppLifecycle.start()   // how the last run ended, and whether iOS woke ReGlass or it was opened
