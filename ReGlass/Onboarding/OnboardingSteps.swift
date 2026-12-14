@@ -180,8 +180,10 @@ private struct FoundRow: View {
 struct SignInStep: View {
     @EnvironmentObject private var model: OnboardingModel
     @EnvironmentObject private var glasses: GlassesController
+    @ObservedObject private var configuration = MetaConfigurationReadiness.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var startError: String?
+    @State private var showingConfiguration = false
 
     /// Replaces the intro with the sign-in form after the user taps Continue with Email.
     var body: some View {
@@ -195,10 +197,16 @@ struct SignInStep: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: glasses.signIn != nil)
+        .onAppear { configuration.refresh() }
+        .sheet(isPresented: $showingConfiguration, onDismiss: {
+            configuration.refresh()
+            startError = nil
+        }) {
+            MetaConfigurationSheet()
+        }
     }
 
     private var intro: some View {
-        let signInDataNotice = MetaClient.signInDataError?.errorDescription
         return StepLayout(title: signedIn ? "You're signed in" : "Sign in with Meta",
                    message: "Use the Meta account that owns your glasses. Meta confirms you're the owner before ReGlass takes over.") {
             ReGlassEmblem(symbol: signedIn ? "person.crop.circle.badge.checkmark" : "person.crop.circle", size: 118)
@@ -214,11 +222,8 @@ struct SignInStep: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentCard()
-            if let signInDataNotice {
-                Notice(text: signInDataNotice, tint: Theme.warning)
-            } else if !MetaClient.isConfigured {
-                Notice(text: "Import your private Meta configuration from NoraGlass settings before continuing. The on-screen Nora Shortcut works without glasses setup.",
-                       tint: Theme.warning)
+            if !configuration.canSignIn {
+                Notice(text: MetaConfigurationReadiness.setupMessage, tint: Theme.warning)
             }
             if case .failed(let reason) = glasses.accountStatus {
                 Notice(text: reason, tint: Theme.warning)
@@ -227,7 +232,10 @@ struct SignInStep: View {
                 Notice(text: startError, tint: Theme.warning)
             }
         } actions: {
-            if signedIn {
+            if !configuration.canSignIn {
+                Button("Set Up Meta Sign-in") { showingConfiguration = true }
+                    .buttonStyle(PrimaryButtonStyle())
+            } else if signedIn {
                 Button("Continue") { model.go(.transfer) }
                     .buttonStyle(PrimaryButtonStyle())
                 Button("Use a Different Account") { glasses.signOut() }
@@ -235,7 +243,6 @@ struct SignInStep: View {
             } else {
                 Button("Continue with Email") { startError = glasses.beginSignIn() }
                     .buttonStyle(PrimaryButtonStyle())
-                    .disabled(signInDataNotice != nil || !MetaClient.isConfigured)
             }
         }
     }
@@ -326,7 +333,9 @@ private struct HandoverArt: View {
 struct SetupStep: View {
     @EnvironmentObject private var model: OnboardingModel
     @EnvironmentObject private var glasses: GlassesController
+    @ObservedObject private var configuration = MetaConfigurationReadiness.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showingConfiguration = false
 
     var body: some View {
         StepLayout(title: title, message: message) {
@@ -357,6 +366,9 @@ struct SetupStep: View {
             .contentCard()
         } actions: {
             actions
+        }
+        .sheet(isPresented: $showingConfiguration, onDismiss: { configuration.refresh() }) {
+            MetaConfigurationSheet()
         }
     }
 
@@ -407,6 +419,15 @@ struct SetupStep: View {
                     .buttonStyle(SecondaryButtonStyle())
             }
         case .failed(let problem):
+            if problem.offerConfiguration {
+                if configuration.canSignIn {
+                    Button("Continue to Meta Sign-in") { model.go(.signIn) }
+                        .buttonStyle(PrimaryButtonStyle())
+                } else {
+                    Button("Set Up Meta Sign-in") { showingConfiguration = true }
+                        .buttonStyle(PrimaryButtonStyle())
+                }
+            }
             if problem.offerRetry {
                 Button("Try Again") { model.retry() }
                     .buttonStyle(PrimaryButtonStyle())

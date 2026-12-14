@@ -97,7 +97,7 @@ extension ReGlassError: LocalizedError {
         case .wrongOwnerAccount: return "A different Meta account owns these glasses."
         case .missingClientCredentials: return "No Meta client configuration is available. Import your own private configuration in NoraGlass before setup."
         case .missingSignInData:
-            return "Meta sign-in data is missing. Generate your own private runtime configuration with tools/meta-tokens/extract_meta_tokens.py --runtime-config, then import it in NoraGlass before setup."
+            return "Meta sign-in needs your private configuration file. Choose Set Up Meta Sign-in, or open Private Meta configuration in NoraGlass settings."
         case .signInRequired: return "Sign in with Meta to continue."
         case .metaRejected(let status): return "Meta declined the request (HTTP \(status))."
         case .network: return "No connection to Meta. Check that your iPhone is online."

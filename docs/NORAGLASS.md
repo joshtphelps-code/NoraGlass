@@ -90,6 +90,10 @@ Deleted after successful import. The app cannot remove that external file for th
 Removing imported configuration does not sign out, erase owner keys or restore Meta AI ownership. Existing supported
 Meta account sign-in remains a separate step. Format validation does not establish actual sign-in success.
 
+When configuration is missing, the Meta sign-in page offers **Set Up Meta Sign-in** to open the importer directly.
+After a successful import, **Continue with Email** becomes available without restarting the app. Importing does
+not start sign-in or the ownership handover. The persistent ChatGPT Voice Shortcut control remains available.
+
 ## Windows signing and personal installation
 
 The owner must perform Apple authentication and iPhone trust/Developer Mode prompts. Obtain signing software only

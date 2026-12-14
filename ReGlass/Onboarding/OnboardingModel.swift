@@ -20,6 +20,8 @@ final class OnboardingModel: ObservableObject {
         var offerTransfer = false
         /// Offer signing in again (expired login, wrong account).
         var offerSignIn = false
+        /// Import the missing private configuration without signing out or starting authentication.
+        var offerConfiguration = false
         var offerRetry = true
     }
 
@@ -307,11 +309,11 @@ final class OnboardingModel: ObservableObject {
                            offerSignIn: true)
         case .network?:
             return Problem(title: "No connection to Meta", message: "Check that your iPhone is online, then try again." + moved)
-        case .missingClientCredentials?:
+        case .missingClientCredentials?, .missingSignInData?:
             return Problem(title: "Meta configuration needed",
-                           message: "Open NoraGlass settings, choose Private Meta configuration, and import your privately generated configuration. Keep that file private. You can test the Nora Shortcut without Meta setup.",
-                           offerRetry: false)
-        case .protocolFailure?, .missingSignInData?, .cancelled?, nil,
+                           message: "Set up Meta sign-in by importing your private configuration file. You can still test the ChatGPT Voice button below.",
+                           offerConfiguration: true, offerRetry: false)
+        case .protocolFailure?, .cancelled?, nil,
              // Wake word changes never happen during setup.
              .wakeWordUnavailable?, .wakeWordUnrecognised?, .wakeWordFilesDamaged?, .glassesNeedCharge?,
              .glassesTooWarm?, .wakeWordDeclined?, .wakeWordNotConfirmed?, .wakeWordRestoreNeedsCustom?,

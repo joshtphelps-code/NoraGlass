@@ -66,7 +66,7 @@ public enum MetaConfigurationError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidFile: return "This is not a valid private Meta configuration file. Use the local extraction helper's --runtime-config option."
+        case .invalidFile: return "This file isn't a valid private Meta configuration. Choose the setup file prepared from your own Meta AI app."
         case .storageUnavailable: return "The private configuration couldn't be stored. Unlock this iPhone and try again."
         }
     }

@@ -425,11 +425,12 @@ struct WakeWordSetsSection: View {
 /// Reuses the native email-code flow without touching ownership or the saved owner key.
 struct FactoryDownloadSignInView: View {
     @EnvironmentObject private var glasses: GlassesController
+    @ObservedObject private var configuration = MetaConfigurationReadiness.shared
     @Environment(\.dismiss) private var dismiss
     @State private var startError: String?
+    @State private var showingConfiguration = false
 
     var body: some View {
-        let signInDataNotice = MetaClient.signInDataError?.errorDescription
         ZStack {
             ReGlassBackdrop(intensity: 0.6)
             if let flow = glasses.signIn {
@@ -444,10 +445,8 @@ struct FactoryDownloadSignInView: View {
                         .foregroundStyle(Theme.ink)
                     Text("Use the account that owns your glasses. Signing in doesn't change your glasses.")
                         .foregroundStyle(Theme.textSecondary)
-                    if let signInDataNotice {
-                        Text(signInDataNotice).foregroundStyle(Theme.warning)
-                    } else if !MetaClient.isConfigured {
-                        Text("This build has no Meta client credentials. Run the token script in tools/meta-tokens (see docs/META-CREDENTIALS.md), then rebuild ReGlass.")
+                    if !configuration.canSignIn {
+                        Text("Import your private Meta configuration file to enable email sign-in.")
                             .foregroundStyle(Theme.warning)
                     } else if let startError {
                         Text(startError).foregroundStyle(Theme.warning)
@@ -455,9 +454,13 @@ struct FactoryDownloadSignInView: View {
                     if case .failed(let reason) = glasses.accountStatus {
                         Text(reason).foregroundStyle(Theme.warning)
                     }
-                    Button("Continue with Email") { startError = glasses.beginSignIn() }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .disabled(signInDataNotice != nil || !MetaClient.isConfigured)
+                    if configuration.canSignIn {
+                        Button("Continue with Email") { startError = glasses.beginSignIn() }
+                            .buttonStyle(PrimaryButtonStyle())
+                    } else {
+                        Button("Set Up Meta Sign-in") { showingConfiguration = true }
+                            .buttonStyle(PrimaryButtonStyle())
+                    }
                 }
                 .multilineTextAlignment(.center)
                 .padding(24)
@@ -465,6 +468,13 @@ struct FactoryDownloadSignInView: View {
         }
         .navigationTitle("Meta account")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { configuration.refresh() }
+        .sheet(isPresented: $showingConfiguration, onDismiss: {
+            configuration.refresh()
+            startError = nil
+        }) {
+            MetaConfigurationSheet()
+        }
         .onChange(of: glasses.accountStatus) { _, status in
             if status == .signedIn { dismiss() }
         }

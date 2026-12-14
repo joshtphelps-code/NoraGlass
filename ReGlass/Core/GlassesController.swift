@@ -56,6 +56,8 @@ final class GlassesController: ObservableObject {
     }
     /// The setup flow is on screen for glasses that are already set up (Reconnect / Set up again).
     @Published var showingSetup = false
+    /// A transfer/reconnect owns the setup connection, independently of whether its screen is merely visible.
+    @Published private(set) var setupIsRunning = false
     @Published var stayConnected: Bool {
         didSet {
             UserDefaults.standard.set(stayConnected, forKey: "reglass.stayConnected")
@@ -77,7 +79,6 @@ final class GlassesController: ObservableObject {
     /// The previous connection while it closes. The glasses take one session at a time, so nothing new starts first.
     private var stopping: Task<Void, Never>?
     private var stopGeneration = 0
-    private var setupActive = false
     /// A wake word install holds the glasses: the live connection stays down until it ends.
     private var wakeWordInstallActive = false
     /// The running firmware update (`startFirmwareUpdate`), so Stop and leaving the screen can cancel it.
@@ -160,7 +161,7 @@ final class GlassesController: ObservableObject {
 
     /// At launch and on every return to the foreground.
     func connectIfReady() {
-        guard paired != nil, stayConnected, !setupActive, !showingSetup, !wakeWordInstallActive else { return }
+        guard paired != nil, stayConnected, !setupIsRunning, !showingSetup, !wakeWordInstallActive else { return }
         connect()
     }
 
@@ -172,7 +173,7 @@ final class GlassesController: ObservableObject {
     // MARK: Live connection
 
     func connect() {
-        guard connection == nil, let paired, stayConnected, !setupActive, !wakeWordInstallActive else { return }
+        guard connection == nil, let paired, stayConnected, !setupIsRunning, !wakeWordInstallActive else { return }
         if let stopping {
             // The last connection is still letting go; connect once it has.
             Task { [weak self] in
@@ -315,19 +316,19 @@ final class GlassesController: ObservableObject {
 
     /// Before setup touches the glasses, the live connection lets go.
     func beginSetup() async {
-        setupActive = true
+        setupIsRunning = true
         await releaseConnection()?.value
         live.connection = .idle
     }
 
     /// Setup ended without success.
     func cancelSetup() {
-        setupActive = false
+        setupIsRunning = false
     }
 
     /// Setup verified the glasses: remember them and connect.
     func completeSetup(found: FoundGlasses, result: GlassesSetupResult) {
-        setupActive = false
+        setupIsRunning = false
         // Same glasses set up again: keep the wearer's name and the original setup date.
         let previous = paired.flatMap { $0.serial == result.serial ? $0 : nil }
         let record = PairedGlasses(
@@ -383,7 +384,7 @@ final class GlassesController: ObservableObject {
     /// True while nothing else holds the glasses and the live link is up: a wake word read or install may start.
     var canChangeWakeWord: Bool {
         paired != nil && live.connection.isConnected && !wakeWord.isBusy && !wakeWord.unavailable
-            && !setupActive && !showingSetup
+            && !setupIsRunning && !showingSetup
     }
 
     private func invalidateWakeWordRead() {
@@ -432,7 +433,7 @@ final class GlassesController: ObservableObject {
     /// Installs `choice` on the glasses. The live connection lets go first and comes back after.
     func installWakeWord(_ choice: WakeWord) {
         guard let paired, live.connection.isConnected, !wakeWord.isBusy, !wakeWord.unavailable,
-              !setupActive, !showingSetup else { return }
+              !setupIsRunning, !showingSetup else { return }
         wakeWordInstallActive = true
         wakeWord.readProblem = nil
         wakeWord.activity = .installing(choice, .connecting)
@@ -666,7 +667,7 @@ final class GlassesController: ObservableObject {
         #if !DEBUG
         guard !rehearsal else { return }
         #endif
-        guard !firmwareUpdate.isRunning, firmwareUpdateBlocker == nil, let paired, !setupActive, !showingSetup,
+        guard !firmwareUpdate.isRunning, firmwareUpdateBlocker == nil, let paired, !setupIsRunning, !showingSetup,
               let update = firmwareOffer, update.targetVersion == expectedTarget, !update.powerwash else { return }
         wakeWordInstallActive = true
         firmwareApplyStarted = false
