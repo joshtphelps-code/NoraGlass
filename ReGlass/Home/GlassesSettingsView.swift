@@ -283,7 +283,7 @@ struct GlassesSettingsView: View {
             if let setUp = paired?.setUpAt {
                 InfoRow(title: "Set up", value: setUp.formatted(date: .abbreviated, time: .omitted), systemImage: "calendar")
             }
-            InfoRow(title: "Owner app", value: live.connection == .refused ? "Not ReGlass any more" : "ReGlass",
+            InfoRow(title: "ReGlass setup", value: paired == nil ? "Not saved" : live.connection == .refused ? "Needs verification" : "Saved on this iPhone",
                     systemImage: "checkmark.shield")
         }
         .listRowBackground(Theme.card)

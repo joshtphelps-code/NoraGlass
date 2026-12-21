@@ -85,9 +85,9 @@ struct PairingBackend: Sendable {
             throw error.code == .cancelled ? ReGlassError.cancelled : ReGlassError.network(code: error.code.rawValue)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-        // Server bodies can echo tokens or receipts: only the status is ever kept.
+        // Server bodies can echo tokens or receipts: keep only status and bounded numeric error codes.
         guard status < 400 else {
-            kitLog("ownership", "\(method): HTTP \(status)")
+            kitLog("ownership", "\(method): HTTP \(status)" + PairingFailureDiagnostic.suffix(for: data))
             throw ReGlassError.metaRejected(status: status)
         }
         guard case .object(let payload) = try? OrderedJSON.parse(data.byteArray) else {
@@ -95,7 +95,7 @@ struct PairingBackend: Sendable {
         }
         func member(_ key: String) -> OrderedJSON? { payload.first(where: { $0.key == key })?.value }
         if member("error") != nil {
-            kitLog("ownership", "\(method): Meta refused the request")
+            kitLog("ownership", "\(method): HTTP \(status)" + PairingFailureDiagnostic.suffix(for: data))
             throw ReGlassError.metaRejected(status: status)
         }
         guard let receipt = member(receiptKey) else {

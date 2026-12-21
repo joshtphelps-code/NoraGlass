@@ -271,8 +271,8 @@ final class OnboardingModel: ObservableObject {
                            message: "Sign in with Meta and transfer them to ReGlass to continue.",
                            offerTransfer: true, offerRetry: false)
         case .keyRefused?:
-            return Problem(title: "Your glasses didn't accept ReGlass",
-                           message: "They were probably set up again with the Meta AI app. Transfer them back to ReGlass to continue.",
+            return Problem(title: "Saved-key connection not confirmed",
+                           message: "ReGlass couldn't confirm that the glasses accepted its saved key. The key is kept on this iPhone. Check connection diagnostics before choosing a transfer.",
                            offerTransfer: true)
         case .serialMismatch?:
             return Problem(title: "These are different glasses",
@@ -303,9 +303,9 @@ final class OnboardingModel: ObservableObject {
             return Problem(title: "Meta sign-in didn't go through",
                            message: "Your sign-in may have expired. Sign in again to continue.",
                            offerSignIn: true, offerRetry: false)
-        case .metaRejected?:
-            return Problem(title: "Meta didn't accept the hand-over",
-                           message: "Sign in again with the account that owns these glasses, then try again." + moved,
+        case .metaRejected(let status)?:
+            return Problem(title: "Meta declined setup (HTTP \(status))",
+                           message: "If you haven't already, sign in again once with the account that owns these glasses. If the same error returns after a fresh sign-in, stop retrying and check the connection diagnostics. This error alone doesn't identify the cause. The saved key is kept on this iPhone.",
                            offerSignIn: true)
         case .network?:
             return Problem(title: "No connection to Meta", message: "Check that your iPhone is online, then try again." + moved)

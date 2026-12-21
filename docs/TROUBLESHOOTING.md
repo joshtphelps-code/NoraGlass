@@ -32,9 +32,12 @@ Check that the table is there, then build and run again from Xcode. [Meta creden
 - "A different Meta account owns these glasses": tap **Sign In Again** and use the account you set the glasses up
   with in Meta AI.
 - "Meta sign-in didn't go through": your sign-in may have expired. Tap **Sign In Again**.
-- "Meta didn't accept the hand-over": sign in again with the account that owns the glasses. If it keeps failing, Meta
-  may have changed or revoked the client tokens. Get a newer Meta AI Android app and run the script again with
-  `--force`.
+- "Meta declined setup (HTTP ...)" (older builds: "Meta didn't accept the hand-over"): if you haven't already,
+  sign in again once with the account that owns the glasses. If it still fails, stop retrying transfers. HTTP status
+  alone does not establish an account, configuration or key problem. The activity log records the failing phase,
+  HTTP status and any numeric `metaCode` / `metaSubcode` returned by Meta. Share only these status lines, not a
+  full log, credentials, receipts or raw server responses. An older failed response cannot be reconstructed by
+  updating the app; a new response is needed to obtain its numeric codes. Preserve the existing app and saved key.
 
 ## Setup can't find or reach the glasses
 
@@ -71,15 +74,15 @@ Chats).
 | "Bluetooth is off" | Turn Bluetooth on in Control Center. |
 | "Bluetooth not allowed" | Allow Bluetooth for ReGlass in **iPhone Settings → ReGlass**. |
 | "Unlock your iPhone" | After a restart, unlock the iPhone once, then tap **Try Again**. |
-| "Needs attention": "Your glasses no longer accept ReGlass's key." | They were probably set up again with Meta AI. Close Meta AI and tap **Reconnect or Set Up Again**. It tries ReGlass's key first and offers a transfer only if that fails. |
+| "Needs attention": "ReGlass couldn't confirm its saved key with these glasses." | Close Meta AI and use **Reconnect or Set Up Again** for a saved-key check. If it still fails, inspect connection diagnostics before choosing a transfer. The message alone does not prove key loss or changed ownership. |
 
 Also check:
 
 - **You swiped ReGlass away.** iOS never starts an app you swiped away by itself. Open ReGlass once.
 - **"This iPhone no longer knows these glasses. Set them up again."** This happens if you removed them in **iPhone
   Settings → Bluetooth**. Tap **Reconnect or Set Up Again** in Settings.
-- **Settings → About these glasses → Owner app** says "Not ReGlass any more": another app owns them now. See
-  [OWNERSHIP.md](OWNERSHIP.md#if-the-glasses-turn-reglass-down).
+- **Settings → About these glasses → ReGlass setup** says "Needs verification": secure setup is not confirmed.
+  This does not establish which app currently owns the glasses. See [OWNERSHIP.md](OWNERSHIP.md#if-the-glasses-turn-reglass-down).
 
 ## No answer to "Hey Meta"
 

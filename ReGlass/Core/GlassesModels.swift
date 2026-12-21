@@ -152,7 +152,7 @@ extension SetupStage {
         case .account: return "Confirming your sign-in with Meta."
         case .connect: return "Opening an encrypted Bluetooth link."
         case .ownership: return "Meta signs the hand-over and your glasses accept ReGlass's key."
-        case .secure: return "Your glasses now check ReGlass's key on every connection."
+        case .secure: return "Checking the saved key and connection. This check can take up to 60 seconds."
         case .finish: return "Matching the serial number and reading the battery."
         }
     }

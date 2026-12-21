@@ -59,12 +59,13 @@ ReGlass's key.
 1. In ReGlass, forget the glasses (or turn off **Stay connected**), so ReGlass lets go of them.
 2. Open the Meta AI app and set the glasses up again there, as you would with new glasses.
 
-Meta AI is then the owner again, and ReGlass can't connect. ReGlass shows "Owner app: Not ReGlass any more" in
-Settings.
+After a completed setup in Meta AI, Meta AI is the owner again and ReGlass may need setup again.
+ReGlass's **Needs verification** status alone does not establish the current owner.
 
 To come back to ReGlass later, close Meta AI and use **Settings → Reconnect or Set Up Again** in ReGlass.
 
 ## If the glasses turn ReGlass down
 
-If someone sets the glasses up with another app, the glasses no longer accept ReGlass's key. ReGlass then shows that
-it isn't the owner any more, and offers to set them up again.
+Setup with another app can change which owner key the glasses accept. A failed saved-key check can also have
+other causes, so ReGlass shows **Needs verification** rather than inferring ownership. Check the connection
+diagnostics before choosing a new transfer. Keep the existing app and saved key while investigating.

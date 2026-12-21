@@ -27,7 +27,7 @@ public enum ReGlassError: Error, Equatable, Sendable {
     case keyUnavailable
     /// ReGlass has no saved key or identity for these glasses.
     case noSavedIdentity
-    /// The glasses turned ReGlass's key down (they were set up with another app since).
+    /// The saved-key connection was not confirmed. This alone does not establish current ownership or key loss.
     case keyRefused
     /// Different glasses answered than the ones ReGlass saved.
     case serialMismatch
@@ -43,7 +43,7 @@ public enum ReGlassError: Error, Equatable, Sendable {
     case missingSignInData
     /// No usable Meta sign-in: never signed in, or it expired.
     case signInRequired
-    /// Meta's service refused a request. Only the HTTP status is kept.
+    /// Meta's service refused a request. This error keeps only HTTP status; logs may include numeric error codes.
     case metaRejected(status: Int)
     /// The network request failed (URLError code).
     case network(code: Int)
@@ -91,7 +91,7 @@ extension ReGlassError: LocalizedError {
         case .timedOut: return "Your glasses stopped answering."
         case .keyUnavailable: return "Unlock your iPhone so ReGlass can read its saved key."
         case .noSavedIdentity: return "ReGlass isn't set up on these glasses yet."
-        case .keyRefused: return "Your glasses no longer accept ReGlass's key."
+        case .keyRefused: return "ReGlass couldn't confirm its saved key with these glasses."
         case .serialMismatch: return "Different glasses answered than the ones ReGlass set up."
         case .verificationIncomplete: return "ReGlass couldn't confirm the secure connection."
         case .wrongOwnerAccount: return "A different Meta account owns these glasses."

@@ -3,8 +3,8 @@ import OSLog
 
 /// Where ReGlassKit's activity lines go. The app points this at its activity log.
 ///
-/// Lines describe states and steps only ("link ready", "trust refused 0x1043"). They never contain tokens, codes,
-/// keys, receipts, payload bytes, email addresses or other personal data.
+/// Lines describe states, steps and numeric protocol/server error codes only ("link ready", "trust refused 0x1043").
+/// They never contain tokens, sign-in codes, keys, receipts, payload bytes, email addresses or other personal data.
 public enum ReGlassKitLog {
     private static let sink = Locked<(@Sendable (String) -> Void)?>(nil)
 
