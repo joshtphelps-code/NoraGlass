@@ -44,6 +44,7 @@ final class OnboardingModel: ObservableObject {
     let discovery = GlassesDiscovery()
     private let glasses: GlassesController
     private var task: Task<Void, Never>?
+    private let completionDelay = SetupCompletionDelay()
     /// Each run's results and progress are dropped once a newer run (or a close) has replaced it.
     private var runGeneration = 0
     private var subscriptions = Set<AnyCancellable>()
@@ -80,6 +81,7 @@ final class OnboardingModel: ObservableObject {
     // MARK: Navigation
 
     func go(_ next: Step) {
+        completionDelay.cancel()
         forward = next > step
         if next == .search { discovery.start() } else if step == .search { discovery.stop() }
         withAnimation(.spring(response: 0.5, dampingFraction: 0.88)) { step = next }
@@ -160,6 +162,7 @@ final class OnboardingModel: ObservableObject {
     private func startSetup() {
         guard let selected else { go(.search); return }
         guard run != .running else { return }
+        completionDelay.cancel()
         let previous = task
         previous?.cancel()
         runGeneration += 1
@@ -189,11 +192,12 @@ final class OnboardingModel: ObservableObject {
                 let result = mode == .enroll
                     ? try await ownership.transfer(progress: progress)
                     : try await ownership.reconnect(progress: progress)
+                try Task.checkCancellation()
                 guard generation == runGeneration else { return }
-                finish(result)
+                finish(result, generation: generation)
             } catch {
-                if ownership.ownerChangeAttempted { ownershipMayHaveMoved = true }
                 guard generation == runGeneration else { return }
+                if ownership.ownerChangeAttempted { ownershipMayHaveMoved = true }
                 fail(error)
             }
         }
@@ -201,25 +205,30 @@ final class OnboardingModel: ObservableObject {
 
     /// Stops the run. It ends asynchronously; `fail` then shows the idle state with Try Again.
     func cancelSetup() {
+        completionDelay.cancel()
         task?.cancel()
     }
 
     private func advance(to next: SetupStage, generation: Int) {
-        guard generation == runGeneration, run == .running else { return }
+        guard generation == runGeneration, run == .running, task?.isCancelled == false else { return }
         if let current = stage, next < current { return }
         withAnimation(.easeInOut(duration: 0.35)) { stage = next }
     }
 
-    private func finish(_ result: GlassesSetupResult) {
+    private func finish(_ result: GlassesSetupResult, generation: Int) {
         outcome = result
         withAnimation(.easeInOut(duration: 0.35)) {
             stage = nil
             run = .succeeded
         }
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(900))
+        completionDelay.schedule(after: {
+            try await Task.sleep(for: .milliseconds(900))
+        }, when: { [weak self] in
+            guard let self else { return false }
+            return generation == self.runGeneration && self.step == .setup && self.run == .succeeded
+        }, perform: { [weak self] in
             self?.go(.done)
-        }
+        })
     }
 
     /// Done: remember the glasses and open ReGlass.
@@ -230,6 +239,7 @@ final class OnboardingModel: ObservableObject {
 
     /// Leaves a re-setup started from Settings without changing anything more. Not offered while a run is going.
     func close() {
+        completionDelay.cancel()
         let pending = task
         pending?.cancel()
         task = nil

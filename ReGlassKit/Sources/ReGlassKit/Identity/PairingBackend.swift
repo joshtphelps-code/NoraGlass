@@ -34,9 +34,26 @@ struct OwnershipReceipt: Sendable, Equatable {
 /// Meta's hardware pairing service issues a pending receipt for the app key and returns a final receipt after
 /// the glasses sign the pending one. ReGlass sends the form fields in order, URL-encoded and gzipped.
 struct PairingBackend: Sendable {
+    typealias Upload = @Sendable (URLRequest, Data) async throws -> (Data, URLResponse)
+
     let userToken: String
     let universe: String
     let appToken: String
+    private let upload: Upload
+
+    init(userToken: String, universe: String, appToken: String) {
+        self.init(userToken: userToken, universe: universe, appToken: appToken) { request, body in
+            try await PairingSession.shared.upload(for: request, from: body)
+        }
+    }
+
+    /// Tests inject a non-network uploader; production always uses its fixed, redirect-refusing session.
+    init(userToken: String, universe: String, appToken: String, upload: @escaping Upload) {
+        self.userToken = userToken
+        self.universe = universe
+        self.appToken = appToken
+        self.upload = upload
+    }
 
     func pairRequest(certificate: [UInt8], serial: String, deviceNonce: [UInt8], appPublicKey: [UInt8]) async throws
         -> OwnershipReceipt {
@@ -80,14 +97,18 @@ struct PairingBackend: Sendable {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await PairingSession.shared.upload(for: request, from: Data(body))
+            (data, response) = try await upload(request, Data(body))
         } catch let error as URLError {
             throw error.code == .cancelled ? ReGlassError.cancelled : ReGlassError.network(code: error.code.rawValue)
         }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-        // Server bodies can echo tokens or receipts: keep only status and bounded numeric error codes.
-        guard status < 400 else {
-            kitLog("ownership", "\(method): HTTP \(status)" + PairingFailureDiagnostic.suffix(for: data))
+        guard let response = response as? HTTPURLResponse else {
+            throw ReGlassError.network(code: URLError.badServerResponse.rawValue)
+        }
+        let status = response.statusCode
+        // Server bodies can echo tokens or receipts: keep only status, bounded numeric codes and a fixed body category.
+        // Refusing a redirect returns its original response body; it must not be parsed as a success.
+        guard (200..<300).contains(status) else {
+            kitLog("ownership", "\(method): HTTP \(status)" + PairingFailureDiagnostic.failureSuffix(for: data))
             throw ReGlassError.metaRejected(status: status)
         }
         guard case .object(let payload) = try? OrderedJSON.parse(data.byteArray) else {
@@ -95,7 +116,7 @@ struct PairingBackend: Sendable {
         }
         func member(_ key: String) -> OrderedJSON? { payload.first(where: { $0.key == key })?.value }
         if member("error") != nil {
-            kitLog("ownership", "\(method): HTTP \(status)" + PairingFailureDiagnostic.suffix(for: data))
+            kitLog("ownership", "\(method): HTTP \(status)" + PairingFailureDiagnostic.failureSuffix(for: data))
             throw ReGlassError.metaRejected(status: status)
         }
         guard let receipt = member(receiptKey) else {

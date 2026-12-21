@@ -72,7 +72,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/NoraGlassBuild" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             REGLASS_ICLOUD=NO build
-      - name: Test Voice routing, audio handoff and private configuration on iOS
+      - name: Test connection recovery, Voice routing and private configuration on iOS
         env:
           PROFILE: ${{ inputs.profile }}
         run: |

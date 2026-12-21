@@ -2,6 +2,24 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## NoraGlass [0.1.4] - 2026-12-21
+
+### Fixed
+
+- Re-establish Bluetooth wake notifications after a connection drop or radio reset; ignore subscription callbacks
+  from an earlier connection so they cannot suppress the current connection's subscription.
+- Honor setup cancellation before saving a verified result, and prevent delayed setup completion from changing
+  a newer setup screen.
+- Accept pairing success responses only over HTTP with a 2xx status. Redirects and non-HTTP responses cannot
+  proceed as successful setup responses.
+
+### Verification limits
+
+- These are connection-recovery and setup correctness fixes. The reported final Meta HTTP 403 is still denied;
+  its cause and recovery on the owner's glasses are not established. No authentication or trust checks are relaxed.
+- The Lock Screen widget and existing data/signing identities are retained. Short physical-button release remains
+  a separate selectable trigger; actual button-event delivery still needs verification on the glasses.
+
 ## [0.1.0] - 2026-11-23
 
 ### Added

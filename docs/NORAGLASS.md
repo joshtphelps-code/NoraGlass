@@ -39,6 +39,20 @@ a source archive at the exact build revision.
 Implementation and source-level review do not establish device compatibility. Swift compilation, signing,
 installation and real-device checks must each have their own recorded outcome.
 
+## Connection recovery update: 0.1.4 (6)
+
+This update clears Bluetooth wake-subscription state on disconnect and radio reset and rejects stale subscription
+callbacks. Setup cancellation cannot save a successful result after the run has been cancelled, and an old delayed
+completion cannot navigate a newer setup run. Pairing accepts only HTTP 2xx responses before validating receipts.
+The saved owner key, authentication checks, explicit Transfer decision, app identity and widget are preserved.
+
+These fixes do not establish the cause of the owner's final Meta HTTP 403, which is still rejected. Installation
+and a fresh saved-key reconnect must be tested when the iPhone returns. Do not repeat transfers or sign-ins to
+test this update. The owner prefers **Nora Shortcut → Action button release**; selection filters events received
+from the glasses and does not assign their physical controls. Existing gesture selections persist across updates.
+The widget is the currently owner-verified Voice route. Automatic background triggering and the physical button
+remain separate device checks.
+
 ## Build on GitHub Actions
 
 The fork's `.github/workflows/build-ios.yml` is **manual dispatch only**, uses the standard `xcode-27` runner,

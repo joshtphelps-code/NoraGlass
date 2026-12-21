@@ -182,15 +182,17 @@ public final class GlassesOwnership: Sendable {
                 throw error
             }
         }
-        await session.stop()   // let go of the glasses before the record changes
-
-        let confirmed = IdentityRecord(glassesID: glasses, serial: record.serial, state: .verified,
-                                       createdAt: record.createdAt)
-        try IdentityStore.save(confirmed)
-        kitLog("ownership", record.glassesID == glasses ? "verified; owner key unchanged"
-                 : "verified and moved to the current Bluetooth id; owner key unchanged")
-        return GlassesSetupResult(serial: record.serial, batteryPercent: verified.battery,
-                                  firmware: verified.info?.firmware.nilIfEmpty, model: verified.info?.model.nilIfEmpty)
+        return try await commitSetupAfterCleanup(stop: {
+            await session.stop()   // let go of the glasses before the record changes
+        }, commit: {
+            let confirmed = IdentityRecord(glassesID: self.glasses, serial: record.serial, state: .verified,
+                                           createdAt: record.createdAt)
+            try IdentityStore.save(confirmed)
+            kitLog("ownership", record.glassesID == self.glasses ? "verified; owner key unchanged"
+                     : "verified and moved to the current Bluetooth id; owner key unchanged")
+            return GlassesSetupResult(serial: record.serial, batteryPercent: verified.battery,
+                                      firmware: verified.info?.firmware.nilIfEmpty, model: verified.info?.model.nilIfEmpty)
+        })
     }
 
     /// Reads the session until it passes, or throws `.keyRefused` / `.serialMismatch` / `.linkLost`.

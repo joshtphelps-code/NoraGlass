@@ -50,9 +50,8 @@ final class BluetoothCentral: NSObject, @unchecked Sendable {
     private var pending: [Operation: [OneShot<Reply>]] = [:]
     private var scanners: [UUID: AsyncThrowingStream<Advertisement, Error>.Continuation] = [:]
     private var linkWatchers: [UUID: LinkWatcher] = [:]
-    /// Connections with the wake subscription on (see `ensureWakeSubscription`), and ones setting it up.
-    private var subscribed: Set<UUID> = []
-    private var subscribing: Set<UUID> = []
+    /// Connection-scoped wake subscriptions. A completion from a dropped link must not mark its replacement ready.
+    private var wakeSubscriptions = WakeSubscriptionState()
     /// When this process created the central, and whether a notification has come since (logged once).
     private let startedAt = Date()
     private var heardNotification = false
@@ -174,6 +173,7 @@ final class BluetoothCentral: NSObject, @unchecked Sendable {
     func release(_ id: UUID, holder: ConnectionHolder) {
         queue.async { [self] in
             guard holders[id]?.remove(holder) != nil else { return }
+            if holders[id]?.contains(where: \.reconnects) != true { wakeSubscriptions.invalidate(id) }
             guard holders[id]?.isEmpty == true else { return }
             holders[id] = nil
             if let manager, manager.state == .poweredOn, let peripheral = peripherals[id], peripheral.state != .disconnected {
@@ -297,22 +297,22 @@ final class BluetoothCentral: NSObject, @unchecked Sendable {
     /// per connection.
     private func ensureWakeSubscription(_ id: UUID) {
         guard holders[id]?.contains(where: \.reconnects) == true,
-              !subscribed.contains(id), subscribing.insert(id).inserted else { return }
+              let ticket = wakeSubscriptions.begin(for: id) else { return }
         Task { [self] in
-            var done = false
-            let note: String
+            let result: (subscribed: Bool, note: String)
             do {
-                done = try await subscribe(to: MetaGatt.psmCharacteristic, in: MetaGatt.service, on: id)
-                note = done ? "subscribed to the glasses' PSM notifications, so iOS can relaunch ReGlass if it ends it"
-                    : "the glasses offer no PSM notifications; iOS can't relaunch ReGlass if it ends it"
+                let done = try await subscribe(to: MetaGatt.psmCharacteristic, in: MetaGatt.service, on: id)
+                result = (done, done ? "subscribed to the glasses' PSM notifications, so iOS can relaunch ReGlass if it ends it"
+                    : "the glasses offer no PSM notifications; iOS can't relaunch ReGlass if it ends it")
             } catch {
-                note = "PSM notifications not set (\(logDescription(error))); tried again on the next connection"
+                result = (false, "PSM notifications not set (\(logDescription(error))); tried again on the next connection")
             }
             queue.async { [self] in
-                subscribing.remove(id)
-                if done { subscribed.insert(id) }
+                let stillNeeded = manager?.state == .poweredOn && peripherals[id]?.state == .connected
+                    && holders[id]?.contains(where: \.reconnects) == true
+                guard wakeSubscriptions.complete(ticket, succeeded: result.subscribed && stillNeeded) else { return }
+                if stillNeeded { kitLog("bluetooth", result.note) }
             }
-            kitLog("bluetooth", note)
         }
     }
 
@@ -553,6 +553,7 @@ extension BluetoothCentral: CBCentralManagerDelegate {
         if let failure = ReGlassError.unavailable(state) { answer(.powerOn, .failure(failure)) }
         // iOS drops every connection with the radio, and no disconnect callback says so.
         closing.removeAll()
+        wakeSubscriptions.invalidateAll()
         let lost = ReGlassError.unavailable(state, afterWaiting: true) ?? .bluetoothOff
         for operation in Array(pending.keys) where operation != .powerOn { answer(operation, .failure(lost)) }
         for watcher in linkWatchers.values { watcher.onLoss(lost) }
@@ -569,6 +570,7 @@ extension BluetoothCentral: CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         closing.remove(peripheral.identifier)
+        wakeSubscriptions.invalidate(peripheral.identifier)
         adopt(peripheral)
         kitLog("bluetooth", "connected \(Self.label(peripheral.identifier))")
         answer(.connect(peripheral.identifier), .success(.done))
@@ -578,6 +580,7 @@ extension BluetoothCentral: CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         let id = peripheral.identifier
         closing.remove(id)
+        wakeSubscriptions.invalidate(id)
         kitLog("bluetooth", "couldn't connect \(Self.label(id))" + (error.map { ": \(logDescription($0))" } ?? ""))
         answer(.connect(id), .failure(error.map(isPairingFailure) == true ? ReGlassError.pairingDeclined : .noAnswer))
         if holders[id]?.contains(where: \.reconnects) == true {
@@ -588,7 +591,7 @@ extension BluetoothCentral: CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         let id = peripheral.identifier
         closing.remove(id)
-        subscribed.remove(id)
+        wakeSubscriptions.invalidate(id)
         kitLog("bluetooth", "disconnected \(Self.label(id))" + (error.map { ": \(logDescription($0))" } ?? ""))
         failOperations(on: id, .linkLost)
         for watcher in linkWatchers.values where watcher.peripheral == id { watcher.onLoss(.linkLost) }

@@ -1,9 +1,15 @@
 import Foundation
 
-/// Only bounded numeric server error codes may leave a failed pairing response.
+/// Only bounded numeric server error codes and a fixed body category may leave a failed pairing response.
 /// Never retain messages, trace IDs, tokens, receipts, headers or the response body.
 struct PairingFailureDiagnostic: Decodable {
     static let maximumBytes = 64 * 1024
+
+    /// Body categories only. An error member's contents are never returned, even when its type is unexpected.
+    enum ResponseKind: String, Sendable {
+        case empty, oversize, nonJSON, jsonObjectError, jsonObject, jsonArray, jsonScalar
+    }
+
     private let code: Int32?
     private let subcode: Int32?
 
@@ -25,6 +31,24 @@ struct PairingFailureDiagnostic: Decodable {
         if let code = diagnostic.code { result += " metaCode=\(code)" }
         if let subcode = diagnostic.subcode { result += " metaSubcode=\(subcode)" }
         return result
+    }
+
+    /// Keep the numeric prefix unchanged for existing readers, followed by one fixed, bounded body category.
+    static func failureSuffix(for data: Data) -> String {
+        suffix(for: data) + " responseKind=" + responseKind(for: data).rawValue
+    }
+
+    static func responseKind(for data: Data) -> ResponseKind {
+        guard !data.isEmpty else { return .empty }
+        guard data.count <= maximumBytes else { return .oversize }
+        guard let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else {
+            return .nonJSON
+        }
+        if let object = value as? [String: Any] {
+            return object.keys.contains("error") ? .jsonObjectError : .jsonObject
+        }
+        if value is [Any] { return .jsonArray }
+        return .jsonScalar
     }
 
     private static func nonnegative(_ value: Int32?) -> Int32? {

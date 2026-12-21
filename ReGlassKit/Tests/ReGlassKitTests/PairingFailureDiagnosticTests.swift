@@ -48,4 +48,32 @@ final class PairingFailureDiagnosticTests: XCTestCase {
         XCTAssertEqual(suffix(atLimit), " metaCode=0 metaSubcode=2147483647")
         XCTAssertEqual(suffix(atLimit + " "), "")
     }
+
+    func testResponseKindsAreFixedAndBoundedWithoutReturningContents() {
+        let examples: [(String, PairingFailureDiagnostic.ResponseKind)] = [
+            ("", .empty), (" ", .nonJSON), ("<html>synthetic-private</html>", .nonJSON),
+            (#"{"error":{"message":"synthetic-private"}}"#, .jsonObjectError),
+            (#"{"error":null}"#, .jsonObjectError), (#"{"error":"synthetic-private"}"#, .jsonObjectError),
+            (#"{"message":"synthetic-private"}"#, .jsonObject), ("[]", .jsonArray),
+            (#""synthetic-private""#, .jsonScalar), ("true", .jsonScalar), ("null", .jsonScalar),
+            ("123", .jsonScalar), (#"{"error":{}"#, .nonJSON)
+        ]
+        for (text, expected) in examples {
+            XCTAssertEqual(PairingFailureDiagnostic.responseKind(for: Data(text.utf8)), expected)
+            XCTAssertFalse(PairingFailureDiagnostic.failureSuffix(for: Data(text.utf8)).contains("synthetic-private"))
+        }
+        let atLimit = "{}" + String(repeating: " ", count: PairingFailureDiagnostic.maximumBytes - 2)
+        XCTAssertEqual(PairingFailureDiagnostic.responseKind(for: Data(atLimit.utf8)), .jsonObject)
+        XCTAssertEqual(PairingFailureDiagnostic.responseKind(for: Data((atLimit + " ").utf8)), .oversize)
+        XCTAssertEqual(PairingFailureDiagnostic.failureSuffix(for: Data((atLimit + " ").utf8)), " responseKind=oversize")
+    }
+
+    func testFailureSuffixPreservesNumericPrefixAndAddsOnlyFixedCategory() {
+        let data = Data(#"{"error":{"code":190,"error_subcode":12345,"message":"synthetic-private","fbtrace_id":"synthetic-private"}}"#.utf8)
+        XCTAssertEqual(PairingFailureDiagnostic.suffix(for: data), " metaCode=190 metaSubcode=12345")
+        XCTAssertEqual(PairingFailureDiagnostic.failureSuffix(for: data),
+                       " metaCode=190 metaSubcode=12345 responseKind=jsonObjectError")
+        XCTAssertEqual(PairingFailureDiagnostic.failureSuffix(for: Data()), " responseKind=empty")
+        XCTAssertEqual(PairingFailureDiagnostic.failureSuffix(for: Data("[]".utf8)), " responseKind=jsonArray")
+    }
 }
