@@ -1,4 +1,4 @@
-name: NoraGlass Native official SDK probe
+name: NoraGlass Native Bluetooth audio
 on:
   push:
     branches: [native-sdk-probe]
@@ -11,7 +11,7 @@ concurrency:
 jobs:
   build:
     if: ${{ github.event.repository.private == false }}
-    runs-on: xcode-27
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -33,16 +33,16 @@ jobs:
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/NativeBuild" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
-      - name: Package probe and corresponding original source
+      - name: Package audio app and corresponding original source
         run: |
           set -euo pipefail
           python3 tools/package_probe.py "$RUNNER_TEMP/NativeBuild/Build/Products/Release-iphoneos/NoraGlassNative.app"
           git archive --format=zip --output=dist/NoraGlassNative-source.zip HEAD
           xcodebuild -version > dist/toolchain.txt
-          printf 'Compile only. Meta registration, signing, installation and hardware compatibility remain unverified.\n' >> "$GITHUB_STEP_SUMMARY"
+          printf 'Compile only. Signing, installation, headset routing and recording on hardware remain unverified.\n' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: NoraGlassNative-probe
+          name: NoraGlassNative-audio
           path: dist/
           retention-days: 3
           if-no-files-found: error

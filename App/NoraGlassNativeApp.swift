@@ -2,22 +2,19 @@ import SwiftUI
 
 @main
 struct NoraGlassNativeApp: App {
-    @StateObject private var connection = GlassesConnection()
+    @StateObject private var audio = BluetoothAudio()
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
-            HomeView(connection: connection)
-                .task { connection.configure() }
-                .onOpenURL { url in
-                    Task { await connection.handleCallback(url) }
-                }
+            HomeView(audio: audio)
+                .task { audio.refresh() }
                 .onChange(of: phase) { _, value in
                     switch value {
                     case .active:
-                        connection.refreshStatus()
+                        audio.refresh()
                     case .background:
-                        connection.stopSession()
+                        audio.stopForBackground()
                     default:
                         break
                     }

@@ -1,110 +1,142 @@
+import AVKit
+import NoraNativeCore
 import SwiftUI
 import UIKit
-import NoraNativeCore
 
 struct HomeView: View {
-    @ObservedObject var connection: GlassesConnection
+    @ObservedObject var audio: BluetoothAudio
     @AppStorage("shortcutName") private var shortcutName = "Nora"
     @State private var shortcutStatus: String?
     @State private var handingOff = false
+    @State private var confirmingDelete = false
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
+                    Button(action: openVoice) {
+                        Label("Start Nora Voice", systemImage: "waveform")
+                            .font(.headline)
+                            .padding(.vertical, 8)
+                    }
+                    .disabled(handingOff || audio.isRecording || audio.isBusy
+                              || AppLinks.shortcut(named: shortcutName) == nil)
                     TextField("Shortcut name", text: $shortcutName)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Button(action: openVoice) {
-                        Label("Start Nora Voice", systemImage: "waveform")
+                    if let shortcutStatus {
+                        Text(shortcutStatus).font(.footnote)
                     }
-                    .disabled(handingOff || AppLinks.shortcut(named: shortcutName) == nil)
-                    if let shortcutStatus { Text(shortcutStatus).font(.footnote) }
                 } header: {
                     Text("ChatGPT Voice")
                 } footer: {
-                    Text("Uses your existing iOS Shortcut. An accepted handoff does not confirm that ChatGPT started or which microphone it uses.")
+                    Text("Opens your existing Nora shortcut. ChatGPT chooses its audio route; confirm the reply through your glasses there.")
                 }
 
                 Section {
-                    LabeledContent("App registration", value: connection.registrationText)
-                    LabeledContent("Device session", value: connection.sessionText)
-                    if connection.isRegistered {
-                        Button("Refresh glasses list") { connection.refreshStatus() }
-                            .disabled(!connection.configured || connection.isWorking)
+                    LabeledContent("Audio output", value: audio.outputText)
+                    LabeledContent("Microphone route", value: audio.inputText)
+                    HStack {
+                        Label("Choose audio output", systemImage: "airplay.audio")
+                        Spacer()
+                        AudioOutputPicker()
+                            .frame(width: 44, height: 44)
+                    }
+                    Button("Refresh audio status") { audio.refresh() }
+                        .disabled(audio.isBusy)
+                    Button {
+                        audio.playTestSound()
+                    } label: {
+                        Label("Play test sound", systemImage: "speaker.wave.2")
+                    }
+                    .disabled(audio.isBusy || audio.isRecording || audio.isPlaying)
+                    if audio.isPlaying {
+                        Button("Stop playback") { audio.stopAudio() }
+                    }
+                    Text(audio.status).font(.footnote)
+                } header: {
+                    Text("Glasses audio")
+                } footer: {
+                    Text("Keep the glasses paired in iPhone Bluetooth settings. Choose them in Control Center if they are absent from the output picker. Route status describes this app, not a test of ChatGPT's microphone.")
+                }
+
+                Section {
+                    if audio.isRecording {
+                        Label("Recording · \(Int(audio.elapsed)) seconds", systemImage: "record.circle.fill")
+                            .foregroundStyle(.red)
+                            .monospacedDigit()
+                        Button("Stop and save", role: .destructive) { audio.stopRecording() }
                     } else {
-                        Button("Connect through Meta AI") {
-                            Task { await connection.register() }
+                        Button {
+                            Task { await audio.startRecording() }
+                        } label: {
+                            Label("Record with glasses microphone", systemImage: "mic")
                         }
-                        .disabled(!connection.configured || connection.isWorking)
+                        .disabled(audio.isBusy || audio.isPlaying)
                     }
-                    Button("Check glasses connection") { connection.startSession() }
-                        .disabled(!connection.canStartSession || connection.isWorking)
-                    Button("Stop connection check") { connection.stopSession() }
-                    if let issue = connection.lastIssue {
-                        Text(issue).foregroundStyle(.orange)
+                    if audio.hasRecording {
+                        Text("Latest clip · \(audio.recordingDurationText)")
+                            .font(.footnote)
+                        Button {
+                            audio.playLastRecording()
+                        } label: {
+                            Label("Play latest recording", systemImage: "play.fill")
+                        }
+                        .disabled(audio.isBusy || audio.isPlaying || audio.isRecording)
+                        Button("Delete latest recording", role: .destructive) {
+                            confirmingDelete = true
+                        }
+                        .disabled(audio.isBusy || audio.isRecording || audio.isPlaying)
                     }
                 } header: {
-                    Text("Official Meta connection")
+                    Text("Local recording")
                 } footer: {
-                    Text("Keep the glasses paired with Meta AI. In Meta AI's Settings → App Info, tap App version five times to reveal Developer Mode. Meta requires a verified developer account and designated test account. Registration opens Meta AI for approval; it does not use ReGlass ownership transfer.")
+                    Text("Starts only when you tap Record and allow microphone access. Requires a Bluetooth headset microphone; it will not silently use the iPhone microphone. Stops after five minutes or when you leave the app. A saved new clip replaces the previous clip. Audio stays on this iPhone.")
                 }
 
                 Section {
-                    LabeledContent("Reported by SDK", value: String(connection.sdkDeviceCount))
-                    LabeledContent("Resolved in app", value: String(connection.devices.count))
-                    LabeledContent("Bluetooth access", value: connection.bluetoothAuthorizationText)
-                    DisclosureGroup("Discovery details") {
-                        LabeledContent("Unresolved devices", value: String(connection.unresolvedDeviceCount))
-                        LabeledContent("SDK list updates", value: String(connection.deviceStreamUpdateCount))
-                        LabeledContent("Update source", value: connection.discoveryUpdateSource)
-                            .font(.footnote)
-                        Text("Refresh reads the current status. SDK list updates count notifications received from Meta's SDK.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    if connection.devices.isEmpty {
-                        Text(connection.emptyDeviceMessage)
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(connection.devices) { device in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(device.kind).font(.headline)
-                            Text("Link: \(device.link)")
-                            Text("Compatibility: \(device.compatibility)")
-                        }
-                    }
-                } header: {
-                    Text("Glasses discovery")
-                } footer: {
-                    Text("Reported is Meta's SDK list; resolved is the device information available to this app. Discovery, compatibility and a started session are separate checks. None confirms action-button, recording or background support.")
-                }
-
-                Section("This connection probe") {
-                    Text("Original app · official DAT SDK 1.2.0")
-                    LabeledContent("App version", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"))")
-                    Text("No microphone capture or camera access. Connection checks stop when the app enters the background.")
-                    Text("The Audio model and its physical action button still need a device test.")
-                    LabeledContent("Installed identity", value: Bundle.main.bundleIdentifier ?? "Unavailable")
-                        .font(.caption)
-                        .textSelection(.enabled)
+                    LabeledContent("Glasses button", value: "Not configured")
+                    Text("Use Start Nora Voice or your existing Nora shortcut/widget. A physical glasses button and background activation have not been verified.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    LabeledContent("App version", value: appVersion)
                 }
             }
             .navigationTitle("NoraGlass Native")
+            .confirmationDialog("Delete the latest recording?", isPresented: $confirmingDelete) {
+                Button("Delete recording", role: .destructive) { audio.deleteLastRecording() }
+            }
         }
     }
 
+    private var appVersion: String {
+        let info = Bundle.main
+        return "\(info.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (\(info.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"))"
+    }
+
     private func openVoice() {
-        guard !handingOff, let url = AppLinks.shortcut(named: shortcutName) else { return }
+        guard !handingOff, !audio.isRecording,
+              let url = AppLinks.shortcut(named: shortcutName), audio.prepareForVoice() else { return }
         handingOff = true
-        connection.stopSession()
         UIApplication.shared.open(url, options: [:]) { accepted in
             Task { @MainActor in
                 shortcutStatus = accepted
-                    ? "iOS accepted the Shortcut request. Confirm Voice and glasses audio in ChatGPT."
-                    : "iOS could not open Shortcuts. Check that your Shortcut exists."
+                    ? "Opened Shortcuts. Confirm Voice and glasses audio in ChatGPT."
+                    : "Could not open Shortcuts. Check that your shortcut exists."
                 handingOff = false
             }
         }
     }
+}
+
+private struct AudioOutputPicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        picker.prioritizesVideoDevices = false
+        picker.tintColor = .systemBlue
+        picker.accessibilityLabel = "Choose audio output"
+        return picker
+    }
+
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }

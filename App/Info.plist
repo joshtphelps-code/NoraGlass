@@ -11,19 +11,6 @@
     <key>LSRequiresIPhoneOS</key><true/>
     <key>UILaunchScreen</key><dict/>
     <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
-    <key>CFBundleURLTypes</key><array><dict>
-        <key>CFBundleTypeRole</key><string>Editor</string>
-        <key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-        <key>CFBundleURLSchemes</key><array><string>noraglassnative</string></array>
-    </dict></array>
-    <key>LSApplicationQueriesSchemes</key><array><string>fb-viewapp</string><string>shortcuts</string></array>
-    <key>NSBluetoothAlwaysUsageDescription</key><string>Let NoraGlass Native check the glasses you authorize through Meta AI.</string>
-    <key>UIBackgroundModes</key><array><string>bluetooth-central</string></array>
-    <key>MWDAT</key><dict>
-        <key>AppLinkURLScheme</key><string>noraglassnative://</string>
-        <key>MetaAppID</key><string>0</string>
-        <key>ClientToken</key><string></string>
-        <key>TeamID</key><string>$(DEVELOPMENT_TEAM)</string>
-        <key>Analytics</key><dict><key>OptOut</key><true/></dict>
-    </dict>
+    <key>LSApplicationQueriesSchemes</key><array><string>shortcuts</string></array>
+    <key>NSMicrophoneUsageDescription</key><string>Record a local clip with your selected Bluetooth headset microphone only when you tap Record.</string>
 </dict></plist>
