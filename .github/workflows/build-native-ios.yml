@@ -1,0 +1,48 @@
+name: NoraGlass Native official SDK probe
+on:
+  push:
+    branches: [native-sdk-probe]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-probe-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check original core helpers
+        run: swift test --package-path NativeCore
+      - name: Generate project
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          swift --version
+          brew install xcodegen
+          xcodegen generate --spec project.yml
+      - name: Compile unsigned device app
+        run: |
+          set -euo pipefail
+          xcodebuild -project NoraGlassNative.xcodeproj -scheme NoraGlassNative \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/NativeBuild" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package probe and corresponding original source
+        run: |
+          set -euo pipefail
+          python3 tools/package_probe.py "$RUNNER_TEMP/NativeBuild/Build/Products/Release-iphoneos/NoraGlassNative.app"
+          git archive --format=zip --output=dist/NoraGlassNative-source.zip HEAD
+          xcodebuild -version > dist/toolchain.txt
+          printf 'Compile only. Meta registration, signing, installation and hardware compatibility remain unverified.\n' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: NoraGlassNative-probe
+          path: dist/
+          retention-days: 3
+          if-no-files-found: error
