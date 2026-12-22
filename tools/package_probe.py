@@ -15,7 +15,7 @@ def main():
     info = plistlib.loads((app / "Info.plist").read_bytes())
     assert app.name == "NoraGlassNative.app"
     assert info["CFBundleIdentifier"] == "com.example.noraglassnative"
-    assert (info["CFBundleShortVersionString"], info["CFBundleVersion"]) == ("0.2.0", "1")
+    assert (info["CFBundleShortVersionString"], info["CFBundleVersion"]) == ("0.2.0", "2")
     assert info["MWDAT"]["MetaAppID"] == "0" and not info["MWDAT"].get("ClientToken")
     assert info["MWDAT"]["Analytics"]["OptOut"] is True
     assert not (app / "embedded.mobileprovision").exists()
@@ -30,7 +30,7 @@ def main():
     assert not any(Path(p).name.lower() in {"local.xcconfig", "secrets.xcconfig"} for p in tracked if p)
     out = Path("dist")
     out.mkdir(exist_ok=True)
-    ipa = out / "NoraGlassNative-0.2.0-build1-unsigned.ipa"
+    ipa = out / "NoraGlassNative-0.2.0-build2-unsigned.ipa"
     with zipfile.ZipFile(ipa, "w", zipfile.ZIP_DEFLATED) as archive:
         for file in sorted(app.rglob("*")):
             assert not file.is_symlink()
@@ -39,7 +39,7 @@ def main():
     with zipfile.ZipFile(ipa) as archive:
         assert archive.testzip() is None
     manifest = dict(
-        app="NoraGlass Native", version="0.2.0", build="1",
+        app="NoraGlass Native", version="0.2.0", build="2",
         source_revision=subprocess.check_output(["git", "rev-parse", "HEAD"]).decode().strip(),
         sdk_version="1.2.0", sdk_revision=EXPECTED_SDK_REVISION,
         developer_mode_only=True, analytics_opt_out=True,

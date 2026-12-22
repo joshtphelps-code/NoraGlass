@@ -1,4 +1,5 @@
 import Combine
+import CoreBluetooth
 import Foundation
 import MWDATCore
 import NoraNativeCore
@@ -18,6 +19,11 @@ final class GlassesConnection: ObservableObject {
     @Published private(set) var devices: [GlassesSummary] = []
     @Published private(set) var lastIssue: String?
     @Published private(set) var isWorking = false
+    @Published private(set) var sdkDeviceCount = 0
+    @Published private(set) var unresolvedDeviceCount = 0
+    @Published private(set) var deviceStreamUpdateCount = 0
+    @Published private(set) var bluetoothAuthorizationText = "Not checked"
+    @Published private(set) var discoveryUpdateSource = "Not refreshed"
 
     private struct ObservedDevice: Sendable {
         let device: Device
@@ -36,18 +42,31 @@ final class GlassesConnection: ObservableObject {
     private var registrationTask: Task<Void, Never>?
     private var devicesTask: Task<Void, Never>?
     private var observedDevices: [DeviceIdentifier: ObservedDevice] = [:]
+    private var sdkDeviceIdentifiers: [DeviceIdentifier] = []
     private var summaryIDs: [DeviceIdentifier: Int] = [:]
     private var nextSummaryID = 1
     private var nextDeviceGeneration: UInt64 = 0
     private var session: DeviceSession?
+    private var hasCreatedSession = false
     private var sessionState: DeviceSessionState?
     private var sessionGeneration: UInt64 = 0
     private var sessionStateTask: Task<Void, Never>?
     private var sessionErrorTask: Task<Void, Never>?
 
+    var isRegistered: Bool { registrationState == .registered }
+
+    var emptyDeviceMessage: String {
+        guard configured else { return "Connection setup is not available yet. Check any issue shown above." }
+        guard isRegistered else { return "Register this app through Meta AI first." }
+        if sdkDeviceCount == 0 {
+            return "Registered. No glasses are reported to this app yet. Check Bluetooth access, keep the glasses connected in Meta AI, then refresh."
+        }
+        return "Registered. Glasses were reported, but device details are not available yet. Refresh status."
+    }
+
     var canStartSession: Bool {
-        configured && registrationState == .registered && !isWorking
-            && session == nil && eligibleDevices().count == 1
+        configured && isRegistered && !isWorking
+            && session == nil && sdkDeviceIdentifiers.count == 1
     }
 
     deinit {
@@ -77,8 +96,7 @@ final class GlassesConnection: ObservableObject {
         let wearables = Wearables.shared
         self.wearables = wearables
         configured = true
-        receiveRegistration(wearables.registrationState)
-        receiveDevices(wearables.devices)
+        refreshStatus(source: "Configuration snapshot")
 
         registrationTask = Task { [weak self, wearables] in
             for await state in wearables.registrationStateStream() {
@@ -89,9 +107,25 @@ final class GlassesConnection: ObservableObject {
         devicesTask = Task { [weak self, wearables] in
             for await identifiers in wearables.devicesStream() {
                 guard !Task.isCancelled, let self else { return }
-                self.receiveDevices(identifiers)
+                self.deviceStreamUpdateCount += 1
+                self.receiveDevices(identifiers, source: "Device stream")
             }
         }
+    }
+
+    /// A bounded read-only snapshot; this never registers or starts a session.
+    func refreshStatus() {
+        refreshStatus(source: "Status refresh")
+    }
+
+    private func refreshStatus(source: String) {
+        bluetoothAuthorizationText = Self.bluetoothAuthorizationLabel()
+        guard configured, let wearables else {
+            discoveryUpdateSource = "Not configured"
+            return
+        }
+        receiveRegistration(wearables.registrationState)
+        receiveDevices(wearables.devices, source: source)
     }
 
     /// Only an explicit UI action invokes Meta AI's owner-approved registration.
@@ -103,7 +137,7 @@ final class GlassesConnection: ObservableObject {
         guard !registrationRequestInFlight, callbacksInFlight == 0,
               registrationState != .registering else { return }
         guard wearables.registrationState != .registered else {
-            receiveRegistration(.registered)
+            refreshStatus(source: "Registration status snapshot")
             return
         }
 
@@ -119,7 +153,7 @@ final class GlassesConnection: ObservableObject {
         } catch {
             lastIssue = Self.code(error)
         }
-        receiveRegistration(wearables.registrationState)
+        refreshStatus(source: "Registration result snapshot")
     }
 
     func handleCallback(_ url: URL) async {
@@ -142,28 +176,25 @@ final class GlassesConnection: ObservableObject {
         } catch {
             lastIssue = Self.code(error)
         }
-        receiveRegistration(wearables.registrationState)
-        receiveDevices(wearables.devices)
+        refreshStatus(source: "Callback snapshot")
     }
 
-    /// No auto-selection across multiple eligible devices and no auto-start.
+    /// Only an explicit action can attempt a session for one SDK-reported ID.
     func startSession() {
         guard configured, let wearables else {
             lastIssue = "ConnectionCheck.notConfigured"
             return
         }
-        receiveRegistration(wearables.registrationState)
+        refreshStatus(source: "Session check snapshot")
         guard registrationState == .registered else {
             lastIssue = "DeviceSessionError.notRegistered"
             return
         }
         guard session == nil, !isWorking else { return }
-        receiveDevices(wearables.devices)
-        let eligible = eligibleDevices()
-        guard eligible.count == 1, let device = eligible.first else {
-            lastIssue = eligible.isEmpty
-                ? "ConnectionCheck.noConnectedCompatibleDevice"
-                : "ConnectionCheck.multipleConnectedCompatibleDevices"
+        guard sdkDeviceIdentifiers.count == 1, let identifier = sdkDeviceIdentifiers.first else {
+            lastIssue = sdkDeviceIdentifiers.isEmpty
+                ? "ConnectionCheck.noReportedDevice"
+                : "ConnectionCheck.multipleReportedDevices"
             return
         }
 
@@ -174,9 +205,10 @@ final class GlassesConnection: ObservableObject {
         let generation = sessionGeneration
         do {
             let newSession = try wearables.createSession(
-                deviceSelector: SpecificDeviceSelector(device: device.identifier)
+                deviceSelector: SpecificDeviceSelector(device: identifier)
             )
             session = newSession
+            hasCreatedSession = true
             let states = newSession.stateStream()
             let errors = newSession.errorStream()
             sessionStateTask = Task { [weak self] in
@@ -211,8 +243,8 @@ final class GlassesConnection: ObservableObject {
         sessionErrorTask = nil
         let oldSession = session
         session = nil
-        sessionState = .stopped
-        sessionText = "Stopped"
+        sessionState = hasCreatedSession ? .stopped : nil
+        sessionText = hasCreatedSession ? "Stopped" : "Not started"
         oldSession?.stop()
         updateWorkingState()
     }
@@ -229,16 +261,22 @@ final class GlassesConnection: ObservableObject {
         updateWorkingState()
     }
 
-    private func receiveDevices(_ identifiers: [DeviceIdentifier]) {
+    private func receiveDevices(_ identifiers: [DeviceIdentifier], source: String) {
         guard let wearables else { return }
-        let identifiers = Set(identifiers)
-        for identifier in Array(observedDevices.keys) where !identifiers.contains(identifier) {
+        let uniqueIdentifiers = Set(identifiers)
+        sdkDeviceIdentifiers = Array(uniqueIdentifiers)
+        sdkDeviceCount = uniqueIdentifiers.count
+        discoveryUpdateSource = source
+        bluetoothAuthorizationText = Self.bluetoothAuthorizationLabel()
+        var unresolvedIdentifiers: Set<DeviceIdentifier> = []
+        for identifier in Array(observedDevices.keys) where !uniqueIdentifiers.contains(identifier) {
             if let removed = observedDevices.removeValue(forKey: identifier) {
                 cancel(removed.tokens)
             }
         }
-        for identifier in identifiers {
+        for identifier in uniqueIdentifiers {
             guard let device = wearables.deviceForIdentifier(identifier) else {
+                unresolvedIdentifiers.insert(identifier)
                 if let removed = observedDevices.removeValue(forKey: identifier) {
                     cancel(removed.tokens)
                 }
@@ -287,15 +325,8 @@ final class GlassesConnection: ObservableObject {
                 tokens: [linkToken, compatibilityToken]
             )
         }
+        unresolvedDeviceCount = unresolvedIdentifiers.count
         publishDevices()
-    }
-
-    private func eligibleDevices() -> [Device] {
-        observedDevices.values.compactMap { observed in
-            let device = observed.device
-            return device.linkState == .connected && device.compatibility() == .compatible
-                ? device : nil
-        }
     }
 
     private func publishDevices() {
@@ -332,6 +363,16 @@ final class GlassesConnection: ObservableObject {
     private func cancel(_ tokens: [any AnyListenerToken]) {
         Task {
             for token in tokens { await token.cancel() }
+        }
+    }
+
+    private static func bluetoothAuthorizationLabel() -> String {
+        switch CBManager.authorization {
+        case .notDetermined: "Not determined"
+        case .restricted: "Restricted"
+        case .denied: "Denied"
+        case .allowedAlways: "Allowed"
+        @unknown default: "Unknown"
         }
     }
 

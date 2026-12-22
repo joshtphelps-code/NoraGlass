@@ -8,6 +8,12 @@ start and stop an official SDK device session, and open the owner's existing Nor
 registration, link, compatibility and session as separate facts. An iOS Shortcut handoff is not proof that ChatGPT
 Voice began or chose a particular microphone.
 
+Build 2 adds read-only Bluetooth authorization, counts of SDK-reported and resolved devices, and device-stream
+updates. These distinguish a missing SDK device from an identifier that the SDK has not resolved yet. Status
+refreshes when the app returns to the foreground and when the user explicitly requests it. No extra Bluetooth
+manager, scan, recording, identifier log, or background session is introduced. An explicit connection check uses
+one current SDK-reported identifier; the SDK still validates availability and returns its normal typed errors.
+
 ## Development registration
 
 Keep the glasses paired in Meta AI. This build uses Meta's documented Developer Mode registration with

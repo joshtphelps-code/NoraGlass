@@ -13,7 +13,14 @@ struct NoraGlassNativeApp: App {
                     Task { await connection.handleCallback(url) }
                 }
                 .onChange(of: phase) { _, value in
-                    if value == .background { connection.stopSession() }
+                    switch value {
+                    case .active:
+                        connection.refreshStatus()
+                    case .background:
+                        connection.stopSession()
+                    default:
+                        break
+                    }
                 }
         }
     }

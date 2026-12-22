@@ -29,10 +29,15 @@ struct HomeView: View {
                 Section {
                     LabeledContent("App registration", value: connection.registrationText)
                     LabeledContent("Device session", value: connection.sessionText)
-                    Button("Connect through Meta AI") {
-                        Task { await connection.register() }
+                    if connection.isRegistered {
+                        Button("Refresh glasses list") { connection.refreshStatus() }
+                            .disabled(!connection.configured || connection.isWorking)
+                    } else {
+                        Button("Connect through Meta AI") {
+                            Task { await connection.register() }
+                        }
+                        .disabled(!connection.configured || connection.isWorking)
                     }
-                    .disabled(!connection.configured || connection.isWorking)
                     Button("Check glasses connection") { connection.startSession() }
                         .disabled(!connection.canStartSession || connection.isWorking)
                     Button("Stop connection check") { connection.stopSession() }
@@ -46,8 +51,20 @@ struct HomeView: View {
                 }
 
                 Section {
+                    LabeledContent("Reported by SDK", value: String(connection.sdkDeviceCount))
+                    LabeledContent("Resolved in app", value: String(connection.devices.count))
+                    LabeledContent("Bluetooth access", value: connection.bluetoothAuthorizationText)
+                    DisclosureGroup("Discovery details") {
+                        LabeledContent("Unresolved devices", value: String(connection.unresolvedDeviceCount))
+                        LabeledContent("SDK list updates", value: String(connection.deviceStreamUpdateCount))
+                        LabeledContent("Update source", value: connection.discoveryUpdateSource)
+                            .font(.footnote)
+                        Text("Refresh reads the current status. SDK list updates count notifications received from Meta's SDK.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     if connection.devices.isEmpty {
-                        Text("No device reported yet. Complete registration in Meta AI first.")
+                        Text(connection.emptyDeviceMessage)
                             .foregroundStyle(.secondary)
                     }
                     ForEach(connection.devices) { device in
@@ -58,13 +75,14 @@ struct HomeView: View {
                         }
                     }
                 } header: {
-                    Text("Devices reported by Meta")
+                    Text("Glasses discovery")
                 } footer: {
-                    Text("Discovery, compatibility and a started session are separate checks. None confirms action-button, recording or background support.")
+                    Text("Reported is Meta's SDK list; resolved is the device information available to this app. Discovery, compatibility and a started session are separate checks. None confirms action-button, recording or background support.")
                 }
 
-                Section("This first build") {
+                Section("This connection probe") {
                     Text("Original app · official DAT SDK 1.2.0")
+                    LabeledContent("App version", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"))")
                     Text("No microphone capture or camera access. Connection checks stop when the app enters the background.")
                     Text("The Audio model and its physical action button still need a device test.")
                     LabeledContent("Installed identity", value: Bundle.main.bundleIdentifier ?? "Unavailable")
