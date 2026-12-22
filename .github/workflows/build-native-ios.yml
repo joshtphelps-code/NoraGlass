@@ -24,8 +24,12 @@ jobs:
           set -euo pipefail
           xcodebuild -version
           swift --version
-          brew install xcodegen
-          xcodegen generate --spec project.yml
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen-tool"
+          lipo -verify_arch x86_64 "$RUNNER_TEMP/xcodegen-tool/xcodegen/bin/xcodegen"
+          "$RUNNER_TEMP/xcodegen-tool/xcodegen/bin/xcodegen" generate --spec project.yml
       - name: Compile unsigned device app
         run: |
           set -euo pipefail
@@ -41,8 +45,19 @@ jobs:
           xcodebuild -version > dist/toolchain.txt
           printf 'Compile only. Signing, installation, headset routing and recording on hardware remain unverified.\n' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: primary_upload
+        continue-on-error: true
         with:
           name: NoraGlassNative-audio
           path: dist/
           retention-days: 3
           if-no-files-found: error
+      - name: Retry artifact publication after a transient failure
+        if: steps.primary_upload.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: NoraGlassNative-audio
+          path: dist/
+          retention-days: 3
+          if-no-files-found: error
+          overwrite: true
