@@ -53,6 +53,9 @@ public final class GlassesOwnership: Sendable {
             try IdentityStore.save(record)
             kitLog("ownership", "ownership transferred; verifying with a trusted reconnect")
             try Task.checkCancellation()
+            // The completed hand-over has its own connection. A failure opening its verification link
+            // belongs to Secure, not the already completed ownership step. Reconnect-only progress is event-driven.
+            progress(.secure)
             return try await verify(record, key: key, progress: progress)
         } catch {
             let mapped = ReGlassError.from(error)
@@ -148,15 +151,11 @@ public final class GlassesOwnership: Sendable {
 
     // MARK: Verification
 
-    private struct Verified: Sendable {
-        let battery: Int
-        let info: PeerDeviceInfo?
-    }
+    private typealias Verified = SetupVerificationState.Verified
 
     /// The trusted reconnect: a full session with the owner trust exchange, within 60 s.
     private func verify(_ record: IdentityRecord, key: OwnerKey,
                         progress: @escaping @Sendable (SetupStage) -> Void) async throws -> GlassesSetupResult {
-        progress(.secure)
         let id = glasses
         let session = GlassesLinkSession(transport: { L2CAPTransport(glasses: id) }, trust: ownerTrustHook(key))
         await session.start()
@@ -191,46 +190,26 @@ public final class GlassesOwnership: Sendable {
             kitLog("ownership", record.glassesID == self.glasses ? "verified; owner key unchanged"
                      : "verified and moved to the current Bluetooth id; owner key unchanged")
             return GlassesSetupResult(serial: record.serial, batteryPercent: verified.battery,
-                                      firmware: verified.info?.firmware.nilIfEmpty, model: verified.info?.model.nilIfEmpty)
+                                      firmware: verified.info.firmware.nilIfEmpty, model: verified.info.model.nilIfEmpty)
         })
     }
 
     /// Reads the session until it passes, or throws `.keyRefused` / `.serialMismatch` / `.linkLost`.
     private static func awaitVerification(_ session: GlassesLinkSession, expectedSerial: String,
                                           progress: @escaping @Sendable (SetupStage) -> Void) async throws -> Verified {
-        var ready = false
-        var info: PeerDeviceInfo?
-        var battery: Int?
+        var verification = SetupVerificationState(expectedSerial: expectedSerial)
         for await event in session.events {
-            switch event {
-            case .state(.connecting, _):
-                ready = false
-                info = nil
-                battery = nil
-            case .state(.ready, _):
-                if session.keyRefused(canaryAnswered: false) { throw ReGlassError.keyRefused }
-                ready = true
-                progress(.finish)
+            try Task.checkCancellation()
+            let update = try verification.receive(event, trustComplete: session.trustComplete,
+                                                  keyRefused: session.keyRefused(canaryAnswered: false),
+                                                  keyRefusedWithCanary: session.keyRefused(canaryAnswered: true))
+            if let stage = update.stage { progress(stage) }
+            if update.requestReadings {
                 session.submit { mux in _ = try await DeviceRequests.onReady(mux) }
-            case .state(.lost, _), .state(.disconnected, _):
-                ready = false
-                if session.keyRefused(canaryAnswered: false) { throw ReGlassError.keyRefused }
-            case .serviceMessage(let service, let type, let payload):
-                if service == DataXService.peerBuildInfo, type == PeerBuildInfoMessageType.peerDeviceInfo,
-                   let decoded = try? PeerDeviceInfo.decode(payload) {
-                    if !decoded.serial.isEmpty, decoded.serial != expectedSerial { throw ReGlassError.serialMismatch }
-                    if session.keyRefused(canaryAnswered: true) { throw ReGlassError.keyRefused }
-                    info = decoded
-                } else if service == DataXService.status, DeviceStateReading.isDeviceState(type),
-                          let percent = (try? DeviceStateReading.decode(payload))?.batteryPercent {
-                    battery = percent
-                }
-            default:
-                break
             }
-            if ready, session.trustComplete, info?.serial == expectedSerial, let battery {
-                kitLog("ownership", "trust complete both ways; serial matches; battery \(battery)%")
-                return Verified(battery: battery, info: info)
+            if let verified = update.verified {
+                kitLog("ownership", "trust complete both ways; serial matches; battery \(verified.battery)%")
+                return verified
             }
         }
         throw ReGlassError.linkLost

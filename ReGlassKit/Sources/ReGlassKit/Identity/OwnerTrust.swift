@@ -9,7 +9,8 @@ import Foundation
 /// The glasses send their credential (message 0x1000 or 0x1001) on a channel they open. ReGlass acknowledges
 /// receipt with a success status on the mirrored channel without verifying the credential's contents.
 ///
-/// The wait is bounded at 5 s; on expiry the partial result is returned, not an error. Messages that belong to
+/// A known explicit credential refusal ends the wait immediately. Otherwise the wait is bounded at 5 s;
+/// on expiry the partial result is returned, not an error. Messages that belong to
 /// neither direction are handed back to the multiplexer for whoever reads next.
 func ownerTrustHook(_ key: OwnerKey) -> TrustHook {
     { mux, binding in
@@ -22,7 +23,7 @@ func ownerTrustHook(_ key: OwnerKey) -> TrustHook {
         let progress = Locked(TrustProgress())
         do {
             try await withTimeout(ownerTrustTimeout, "owner trust") {
-                while !progress.current.complete {
+                while !progress.current.result.exchangeFinished {
                     let message = try await mux.receive()
                     let info = message.info
                     if info.flags.hasError && info.channelId == ourStatusChannel {
@@ -49,7 +50,7 @@ func ownerTrustHook(_ key: OwnerKey) -> TrustHook {
         await mux.pushback(result.unrelated)
         kitLog("ownership", "trust: accepted=\(result.txOk) peerCredential=\(result.rxOk)"
                  + (result.refusal.map { String(format: " refused=0x%04x", $0) } ?? ""))
-        return TrustResult(txOk: result.txOk, rxOk: result.rxOk, refusal: result.refusal)
+        return result.result
     }
 }
 
@@ -68,7 +69,7 @@ private struct TrustProgress {
     var rxOk = false
     var refusal: Int?
     var unrelated: [DataXMessage] = []
-    var complete: Bool { txOk && rxOk }
+    var result: TrustResult { TrustResult(txOk: txOk, rxOk: rxOk, refusal: refusal) }
 }
 
 /// The message types the glasses use to push their own trust credential.
@@ -76,10 +77,10 @@ let peerCredentialMessageTypes: Set<Int> = [IdentityMessageType.enableTrust, Ide
 
 extension GlassesLinkSession {
     /// The glasses turned ReGlass's key down on the current attempt: they did not accept it, yet they are clearly
-    /// answering (they pushed their own credential, or `canaryAnswered`: svc100 replied). If they accepted the key
-    /// it is never a refusal, whatever else went missing. Before any trust exchange there is no verdict.
+    /// answering (a known explicit refusal, their own credential, or `canaryAnswered`: svc100 replied).
+    /// If they accepted the key it is never a refusal, whatever else went missing.
+    /// Before any trust exchange there is no verdict.
     nonisolated func keyRefused(canaryAnswered: Bool) -> Bool {
-        guard let trust = trustResult, !trust.txOk else { return false }
-        return trust.rxOk || canaryAnswered
+        trustResult?.keyRefused(canaryAnswered: canaryAnswered) ?? false
     }
 }

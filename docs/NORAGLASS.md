@@ -39,7 +39,29 @@ a source archive at the exact build revision.
 Implementation and source-level review do not establish device compatibility. Swift compilation, signing,
 installation and real-device checks must each have their own recorded outcome.
 
-## Connection recovery update: 0.1.4 (6)
+## Identity preservation update: 0.1.5 (7)
+
+Sideloading replaces the complete signed app bundle. With the existing app still installed under the same
+effective app/signing identity, this is an in-place update; do not delete NoraGlass before installing an update.
+Apple distinguishes [Delete App, which removes related data, from Offload App, which retains documents/data](https://support.apple.com/en-us/108429).
+
+Older releases kept the actual owner identity only in a sealed Application Support file. The Keychain held its
+wrapping key, which cannot recreate that file if it was deleted. The owner reported deleting the app; whether
+this preceded the connection failure remains unconfirmed. It is consistent with lost identity, not proof of the
+cause of Meta's separate final-pair HTTP 403.
+
+Version 0.1.5 preserves the currently available identity in a separate device-only Keychain item using standard
+[Keychain Services](https://developer.apple.com/documentation/security/storing-keys-in-the-keychain). It retains
+the sealed file for older-build compatibility, validates matching copies and read-back, and refuses replacement
+when copies conflict or cannot be read. A retained Keychain copy can restore the sealed file without generating
+a new identity. This does not promise survival of uninstall, recover an already lost identity, sync/export keys,
+or authorize an ownership transfer. An install check is not proof that migration ran or glasses accepted the key.
+
+Known explicit identity refusals are reported promptly and progress follows actual connection events. All normal
+acceptance, serial/battery verification and explicit Transfer requirements remain in place. Actual connection
+recovery remains a device test; the widget is retained.
+
+## Earlier connection recovery update: 0.1.4 (6)
 
 This update clears Bluetooth wake-subscription state on disconnect and radio reset and rejects stale subscription
 callbacks. Setup cancellation cannot save a successful result after the run has been cancelled, and an old delayed

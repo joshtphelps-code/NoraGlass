@@ -3,10 +3,10 @@ import Foundation
 import Security
 
 /// ReGlass's P-256 owner key: the private half ReGlass keeps, the raw public half the glasses recognise, and the
-/// trust signature a reconnect signs. The private key never leaves this type; only its PKCS#8 PEM is stored
-/// (sealed) and only the public half and signatures go on the wire.
+/// trust signature a reconnect signs. Its PKCS#8 PEM is retained only in protected local storage;
+/// only the public half and signatures go on the wire. Never log the private representation.
 struct OwnerKey: Sendable {
-    /// PKCS#8 PEM, as `P256.Signing.PrivateKey.pemRepresentation` writes it. Stored sealed; never logged.
+    /// PKCS#8 PEM, as `P256.Signing.PrivateKey.pemRepresentation` writes it. Stored locally under device protection; never logged.
     let pem: [UInt8]
     /// The public half as 64 raw bytes, `x ‖ y`, no `0x04` prefix. The glasses key on `SHA256` of these bytes.
     let publicKey64: [UInt8]

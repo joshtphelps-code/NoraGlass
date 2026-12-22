@@ -127,8 +127,8 @@ final class OnboardingModel: ObservableObject {
         case .damaged:
             mode = .reconnect
             go(.setup)
-            run = .failed(Problem(title: "ReGlass's saved key is damaged",
-                                  message: "Your glasses aren't affected. To start fresh, delete and reinstall ReGlass, then set your glasses up again.",
+            run = .failed(Problem(title: "Saved identity needs attention",
+                                  message: "ReGlass cannot safely read its saved identity. Keep the app installed and check diagnostics. Install updates over the existing app; Delete App can remove saved identity and local data.",
                                   offerRetry: false))
         }
     }
@@ -211,7 +211,9 @@ final class OnboardingModel: ObservableObject {
 
     private func advance(to next: SetupStage, generation: Int) {
         guard generation == runGeneration, run == .running, task?.isCancelled == false else { return }
-        if let current = stage, next < current { return }
+        // A reconnect may start another link attempt: show Connecting again instead of keeping a false green row.
+        // Enrollment retains its completed hand-over phases while its subsequent verification link opens.
+        if let current = stage, next < current, mode == .enroll { return }
         withAnimation(.easeInOut(duration: 0.35)) { stage = next }
     }
 

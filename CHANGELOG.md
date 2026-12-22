@@ -2,6 +2,23 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## NoraGlass [0.1.5] - 2026-12-21
+
+### Fixed
+
+- Preserve the existing owner identity in a device-only Keychain item as well as the compatible sealed file.
+  Migration and recovery require matching read-back values; conflicting or inaccessible copies stop without
+  replacing either identity. No key is rotated or sent off the device by this change.
+- Report known explicit owner-identity refusals promptly instead of obscuring them behind the full verification
+  timeout. Bluetooth progress reflects actual session events and actionable connection failures are propagated.
+- Explain that updates should replace the existing app: deleting the app can remove its saved identity.
+
+### Recovery limits
+
+- This preserves the identity that is still available. It cannot reconstruct an earlier identity whose only copy
+  was deleted. Keychain availability after uninstall is not guaranteed, and current Meta HTTP 403 recovery is
+  not established. Normal trust, serial, battery and explicit ownership-transfer checks remain required.
+
 ## NoraGlass [0.1.4] - 2026-12-21
 
 ### Fixed

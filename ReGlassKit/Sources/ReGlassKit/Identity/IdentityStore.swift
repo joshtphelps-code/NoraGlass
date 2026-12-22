@@ -21,11 +21,11 @@ struct IdentityRecord: Codable, Equatable, Sendable {
     var createdAt: Date
 }
 
-/// ReGlass's sealed identity files: one owner key and the records of the glasses that know it.
+/// ReGlass's owner identity: matching sealed-file and device-only Keychain copies, plus the glasses records.
 ///
 /// Rules this type enforces:
-/// - There is at most one owner key. It is written only when none exists, read back before it is used, and never
-///   deleted or replaced. An unreadable key file is an error, never a reason to make a new key.
+/// - There is at most one owner key. It is created only when neither copy exists and both copies are read back
+///   before use. Neither an unreadable copy nor a conflict is a reason to generate or replace an identity.
 /// - Records are replaced whole, by serial, in one atomic write.
 ///
 /// Every operation runs under one process-wide lock, so read-modify-write sequences don't interleave.
@@ -41,33 +41,44 @@ enum IdentityStore {
 
     // MARK: Owner key
 
-    /// The stored owner key, or nil when ReGlass has never made one.
-    /// Throws `.keyUnavailable` before the first unlock, `.protocolFailure` when the file is damaged.
+    /// The stored owner key, or nil when neither copy exists. Validates, migrates or restores matching copies.
+    /// This cannot recover an identity lost before the second copy was stored.
     static func ownerKey() throws -> OwnerKey? {
         try lock.withLock {
-            guard let pem = try read(try keyFile) else { return nil }
-            return try OwnerKey.load(pem: pem)
+            guard let pem = try ownerPersistence().load() else { return nil }
+            return try OwnerKey.load(pem: pem.byteArray)
         }
     }
 
-    /// The stored owner key, or a new one sealed to disk and read back before it is returned.
-    /// `reused` says which. Never overwrites an existing or unreadable key file.
+    /// The stored owner key, or a new one saved in both stores and read back before it is returned.
+    /// Called only by an explicit transfer. `reused` says which; existing copies are never replaced.
     static func ownerKeyCreatingIfNeeded() throws -> (key: OwnerKey, reused: Bool) {
         try lock.withLock {
-            let file = try keyFile
-            if FileManager.default.fileExists(atPath: file.path) {
-                guard let key = try ownerKey() else { throw ReGlassError.keyUnavailable }
-                return (key, true)
-            }
-            let fresh = OwnerKey.generate()
-            try write(fresh.pem, to: file)
-            // Only a key that reads back from disk may go near the glasses or Meta.
-            guard let stored = try ownerKey(), stored.publicKey64 == fresh.publicKey64 else {
-                throw ReGlassError.protocolFailure("the new owner key did not read back")
-            }
-            kitLog("ownership", "new owner key sealed on this iPhone")
-            return (stored, false)
+            let result = try ownerPersistence().creatingIfNeeded { Data(OwnerKey.generate().pem) }
+            let stored = try OwnerKey.load(pem: result.data.byteArray)
+            if !result.reused { kitLog("ownership", "new owner key saved and read back on this iPhone") }
+            return (stored, result.reused)
         }
+    }
+
+    /// All repository operations run under the existing IdentityStore lock, including migration/readback.
+    private static func ownerPersistence() throws -> OwnerIdentityPersistence {
+        let file = try keyFile
+        return OwnerIdentityPersistence(readLegacy: {
+            try read(file).map { Data($0) }
+        }, readDurable: {
+            try OwnerIdentityKeychainStore.read()
+        }, addDurable: { bytes in
+            try OwnerIdentityKeychainStore.add(bytes)
+        }, writeLegacyIfAbsent: { bytes in
+            if let existing = try read(file) {
+                guard Data(existing) == bytes else { throw OwnerIdentityPersistence.Failure.conflictingCopies }
+                return
+            }
+            try write(bytes.byteArray, to: file)
+        }, validate: { bytes in
+            _ = try OwnerKey.load(pem: bytes.byteArray)
+        })
     }
 
     // MARK: Records

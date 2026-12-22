@@ -157,6 +157,7 @@ actor GlassesLinkSession {
                     let result = try await trust(mux, binding)   // the hook bounds its own wait
                     latestTrust.withLock { $0 = result }
                     if !result.complete { publish(.warning(trustFault(result))) }
+                    try result.checkExplicitRefusal()
                 }
 
                 try await channel.finishLinkSetup()

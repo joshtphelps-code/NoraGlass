@@ -65,6 +65,8 @@ struct NoraGlassView: View {
                 NavigationLink("Private Meta configuration", destination: MetaConfigurationView())
                 Text("Test the on-screen Voice button first. Glasses setup can change the owner app and requires your explicit decision in the setup flow.")
                     .font(.footnote)
+                Text("Install updates over the existing app. Delete App can remove saved identity and local data.")
+                    .font(.footnote)
             }
         }
         .navigationTitle("NoraGlass")

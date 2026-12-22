@@ -32,7 +32,7 @@ public enum OwnerKeyState: Sendable {
     case present
     /// There is a key file, but it can't be read right now: the iPhone hasn't been unlocked since it started.
     case unreadable
-    /// The key file is damaged. ReGlass never replaces it on its own; only reinstalling ReGlass resets it.
+    /// The saved identity cannot be read safely. ReGlass never replaces it automatically.
     case damaged
 }
 

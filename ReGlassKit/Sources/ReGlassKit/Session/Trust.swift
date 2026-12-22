@@ -17,6 +17,26 @@ struct TrustResult: Sendable, Equatable {
 
     /// Both directions completed.
     var complete: Bool { txOk && rxOk }
+
+    /// These two explicit responses reject our credential even when the peer sends no credential of its own.
+    /// Silence, unknown statuses and temporary availability failures remain inconclusive. Acceptance wins.
+    var explicitlyRefused: Bool {
+        guard !txOk else { return false }
+        return refusal == IdentityStatus.invalidAppIdentity || refusal == IdentityStatus.invalidSignature
+    }
+
+    /// Stop waiting after success in both directions or a known, explicit credential refusal.
+    var exchangeFinished: Bool { complete || explicitlyRefused }
+
+    /// Keep the existing peer/canary evidence rule, while also recognizing an explicit credential refusal.
+    func keyRefused(canaryAnswered: Bool) -> Bool {
+        !txOk && (explicitlyRefused || rxOk || canaryAnswered)
+    }
+
+    /// Reject before EndLinkSetup; returning normally does not mean either direction of trust succeeded.
+    func checkExplicitRefusal() throws {
+        if explicitlyRefused { throw ReGlassError.keyRefused }
+    }
 }
 
 /// The svc36 exchange the session runs between the handshake and EndLinkSetup. The Identity layer supplies the
