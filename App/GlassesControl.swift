@@ -444,13 +444,15 @@ final class GlassesControl: ObservableObject {
 
     private static func issue(_ error: any Error) -> String {
         guard let error = error as? ReGlassError else { return "Control operation failed. No automatic retry was attempted." }
-        switch error {
+        return switch error {
         case .bluetoothOff: "Bluetooth is off."
         case .bluetoothDenied: "Bluetooth access is denied for this app."
         case .bluetoothUnsupported: "Bluetooth is unavailable."
         case .missingClientCredentials, .missingSignInData: "Owner-provided private configuration is required."
         case .signInRequired: "Normal owner Meta sign-in is required."
-        case .metaRejected: "Meta declined setup. No alternate authorization or automatic retry was attempted."
+        case .metaRejected(let status): "Meta declined setup (HTTP \(status)). No automatic retry was attempted."
+        case .noAnswer, .timedOut: "The glasses did not answer before the connection timeout."
+        case .linkLost: "The control connection dropped. The saved setup was retained."
         case .keyUnavailable: "Unlock the iPhone to access this app's saved setup."
         case .noSavedIdentity: "This app has no saved owner identity."
         case .verificationIncomplete: "This app's setup has not been verified."
