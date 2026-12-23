@@ -5,32 +5,44 @@ import UIKit
 
 struct HomeView: View {
     @ObservedObject var audio: BluetoothAudio
+    @ObservedObject var voice: VoiceLauncher
+    @ObservedObject var control: GlassesControl
     @AppStorage("shortcutName") private var shortcutName = "Nora"
-    @State private var shortcutStatus: String?
-    @State private var handingOff = false
     @State private var confirmingDelete = false
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Button(action: openVoice) {
+                    Button { Task { await voice.open() } } label: {
                         Label("Start Nora Voice", systemImage: "waveform")
                             .font(.headline)
                             .padding(.vertical, 8)
                     }
-                    .disabled(handingOff || audio.isRecording || audio.isBusy
+                    .disabled(voice.isBusy || audio.isRecording || audio.isBusy
                               || AppLinks.shortcut(named: shortcutName) == nil)
                     TextField("Shortcut name", text: $shortcutName)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    if let shortcutStatus {
-                        Text(shortcutStatus).font(.footnote)
+                    if let status = voice.status {
+                        Text(status).font(.footnote)
                     }
                 } header: {
                     Text("ChatGPT Voice")
                 } footer: {
                     Text("Opens your existing Nora shortcut. ChatGPT chooses its audio route; confirm the reply through your glasses there.")
+                }
+
+                Section {
+                    NavigationLink {
+                        GlassesControlView(control: control)
+                    } label: {
+                        Label("Glasses controls", systemImage: "eyeglasses")
+                    }
+                    LabeledContent("Control connection", value: control.isConnected ? "Connected" : "Not connected")
+                    Text(control.activationStatus).font(.footnote)
+                } footer: {
+                    Text("Set up an authenticated control connection to receive button and assistant activation events. Headset audio pairing alone does not provide these events.")
                 }
 
                 Section {
@@ -95,11 +107,11 @@ struct HomeView: View {
                 }
 
                 Section {
-                    LabeledContent("Glasses button", value: "Not configured")
-                    Text("Use Start Nora Voice or your existing Nora shortcut/widget. A physical glasses button and background activation have not been verified.")
+                    Text("Button activation needs a connected control session. Starting Voice from the background or Lock Screen may require opening this app and unlocking.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     LabeledContent("App version", value: appVersion)
+                    Link("Source and licenses", destination: URL(string: "https://github.com/joshtphelps-code/NoraGlass/tree/native-sdk-probe")!)
                 }
             }
             .navigationTitle("NoraGlass Native")
@@ -114,19 +126,6 @@ struct HomeView: View {
         return "\(info.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (\(info.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"))"
     }
 
-    private func openVoice() {
-        guard !handingOff, !audio.isRecording,
-              let url = AppLinks.shortcut(named: shortcutName), audio.prepareForVoice() else { return }
-        handingOff = true
-        UIApplication.shared.open(url, options: [:]) { accepted in
-            Task { @MainActor in
-                shortcutStatus = accepted
-                    ? "Opened Shortcuts. Confirm Voice and glasses audio in ChatGPT."
-                    : "Could not open Shortcuts. Check that your shortcut exists."
-                handingOff = false
-            }
-        }
-    }
 }
 
 private struct AudioOutputPicker: UIViewRepresentable {

@@ -1,34 +1,31 @@
 # NoraGlass Native
 
-An original iPhone app using Apple's ordinary Bluetooth headset audio and the owner's existing Nora Shortcut. Version0.2.1/build3 replaces the earlier official-SDK discovery probe. It contains no Meta SDK, ReGlass source, private pairing endpoints, ownership transfer, analytics, account login or client tokens.
+Native 0.3.0/build4 adds an authenticated glasses-control connection and routes received action-button or assistant-activation events to the existing **Nora** iOS Shortcut. It keeps the Native app identity and local headset recording implementation from build3. It does not replace or delete the older NoraGlass app.
 
-## First use
+This release combines original Native UI and audio code with the existing, unmodified AGPL ReGlassKit library. It is not the official Meta DAT integration. See [source and licenses](THIRD_PARTY_NOTICES.md). No copied client configuration, account tokens, owner keys or private configuration are included in the IPA or public source.
 
-1. Leave the glasses paired with the iPhone normally. Do not delete either installed NoraGlass app or reset the glasses.
-2. Open **NoraGlass Native** and tap **Start Nora Voice**. This opens the existing **Nora** Shortcut. Verify Voice and replies in ChatGPT; an accepted URL handoff does not prove microphone selection.
-3. To check this app's output, choose the glasses with the system output picker or iPhone Control Center, then tap **Play test sound**. Displayed routes describe this app only. An inactive session snapshot does not prove a Bluetooth device is disconnected.
-4. To test the microphone, tap **Record with glasses microphone** and grant microphone permission locally. The app requires an active Bluetooth HFP input and refuses to fall back silently to the phone microphone. Stop and play the clip to verify the actual result.
+## Setup and acceptance
 
-## Recording and privacy
+1. Install over the existing **NoraGlass Native** with the same Apple ID and bundle identity. Keep the app installed so its account and saved connection identity can persist.
+2. **Start Nora Voice** remains available without control setup and uses your existing Nora Shortcut.
+3. Open **Glasses controls** and enable the control connection. Normal setup needs your own runtime configuration, normal Meta sign-in and a separate, explicit ownership-transfer decision. The importer accepts an existing owner-supplied file; this project does not extract private configuration from another app. Developer verification alone does not provide this configuration.
+4. Complete the app's normal setup. A server refusal remains a failed enrollment; the app must not report success or repeatedly retry ownership automatically. A new Native identity cannot silently replace the older app's saved identity.
+5. With a real connected control session and the phone unlocked with Native visible, press the glasses' physical Meta AI-mapped button. Check whether the activation source/count changes, Nora opens and ChatGPT replies through the glasses. The earlier app's touchpad test does not verify this physical button.
 
-Recording requires an explicit tap. It stops after at most five minutes, on background entry, on an interruption, or when its Bluetooth microphone route is lost. One latest clip is kept locally; a successfully saved new clip replaces it. Playback and deletion are explicit. Protected app-local files are excluded from backup; there is no upload, automatic sharing or transcription. The app releases its audio session before opening Voice. It does not run silent audio to stay alive or claim background button support.
+Receiving a control event, successfully opening Shortcuts, starting ChatGPT Voice and using its desired microphone are distinct checks. **Physical button behavior in this release remains unverified until tested on the actual glasses.**
 
-## What Bluetooth does and does not provide
+## Audio and privacy
 
-A2DP provides ordinary audio output; HFP provides headset audio input. These are separate from a vendor's authenticated control channel for gestures, battery and device settings. Pairing a headset does not grant raw physical-button events. The existing Nora Shortcut/Lock Screen widget remains the previously owner-verified Voice route. This build has no new widget and no physical glasses-button trigger. Hardware behavior of this new audio implementation remains pending until tested on the iPhone.
+The screen button and glasses handler share one handoff path. Duplicate activation is suppressed; an active recording is not interrupted by a button event. Voice requests release this app's audio session before opening Shortcuts. iOS foreground and unlock requirements still apply. The Bluetooth background mode supports ordinary control-connection callbacks; it does not provide unrestricted background app launching, and there is no silent-audio keepalive.
 
-The old ReGlass-derived NoraGlass app and its data are left in place. No cryptographic protection, ownership check or private authorization flow is reverse-engineered or bypassed. The new app's base identity remains `com.example.noraglassnative`; update the existing Native installation in place with the same Apple ID and signing identity. An IPA update is a full signed package installed over the existing app, not an instruction to delete it.
+Enabling controls activates the library's glasses assistant service. Incoming assistant audio can reach the library and is discarded by the Native handler: no transcription, assistant processing, clip storage or upload is attached. Local clips still require the explicit Record button. ReGlassKit emits local system debug messages described by its logging contract as state-only; no additional file, analytics or network logger is installed.
+
+Normal account sign-in and owner enrollment contact Meta. No firmware/wake-word downloader or updater, Claude/Anthropic client, ElevenLabs client, Meta MCP connector or analytics system is attached by this app. Starting Nora intentionally invokes the owner's ChatGPT workflow. This is a source-level description, not a phone-wide packet-capture result.
+
+Local recording uses Apple's ordinary Bluetooth HFP headset microphone and refuses a silent fallback to the phone microphone. It stops after five minutes, background entry, interruptions or input loss. One protected local clip is retained; a successfully saved new clip replaces the previous one. Playback and deletion are explicit. A2DP output and HFP input are separate routes; this app's route status does not establish ChatGPT's audio route.
 
 ## Build
 
-The included GitHub Actions workflow uses a standard free public macOS runner, runs the original Foundation policy/URL tests, generates an Xcode project with XcodeGen and compiles an unsigned arm64 iOS17.2+ app. There are no remote Swift package dependencies. Packaging checks the exact app version, microphone-only permission scope, absence of background modes/Meta SDK/custom signing and includes the exact corresponding Git source archive. Signing and live audio acceptance are separate checks.
+The public GitHub Actions workflow uses the existing standard `xcode-27` runner, checks original core tests and pinned vendored bytes, generates the project with checksum-pinned XcodeGen, and compiles an unsigned arm64 iOS27 application. ReGlassKit's one exact package dependency is swift-opus0.0.2. Corresponding source accompanies the IPA. Signing, installation and real device acceptance are checked separately.
 
-## Public API references
-
-- [Apple: Bluetooth A2DP output](https://developer.apple.com/documentation/avfaudio/avaudiosession/categoryoptions-swift.struct/allowbluetootha2dp)
-- [Apple: preferred input is a request](https://developer.apple.com/documentation/avfaudio/avaudiosession/setpreferredinput(_:))
-- [Apple: bounded recording](https://developer.apple.com/documentation/avfaudio/avaudiorecorder/record(forduration:))
-- [Apple: audio route changes](https://developer.apple.com/documentation/avfaudio/responding-to-audio-route-changes)
-- [Apple: external player events require playback eligibility](https://developer.apple.com/documentation/mediaplayer/handling-external-player-events-notifications)
-
-This build uses no Meta connector or MCP server and sends no prompts or recordings to Meta. Starting the Nora Shortcut uses ChatGPT and Shortcuts under the owner's existing configuration.
+The original Native base bundle identifier stays `com.example.noraglassnative`. A sideload update is a full signed package installed over that identity; it does not require deleting the app. No old-app identity material is migrated and no cryptographic or ownership checks are weakened.

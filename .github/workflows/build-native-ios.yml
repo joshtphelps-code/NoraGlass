@@ -1,4 +1,4 @@
-name: NoraGlass Native Bluetooth audio
+name: NoraGlass Native glasses controls
 on:
   push:
     branches: [native-sdk-probe]
@@ -11,7 +11,7 @@ concurrency:
 jobs:
   build:
     if: ${{ github.event.repository.private == false }}
-    runs-on: macos-26-intel
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -19,6 +19,8 @@ jobs:
           persist-credentials: false
       - name: Check original core helpers
         run: swift test --package-path NativeCore
+      - name: Verify pinned library and exclude private build inputs
+        run: python3 tools/check_control_source.py
       - name: Generate project
         run: |
           set -euo pipefail
@@ -28,7 +30,7 @@ jobs:
             https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
           echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen-tool"
-          lipo "$RUNNER_TEMP/xcodegen-tool/xcodegen/bin/xcodegen" -verify_arch x86_64
+          lipo "$RUNNER_TEMP/xcodegen-tool/xcodegen/bin/xcodegen" -verify_arch "$(uname -m)"
           "$RUNNER_TEMP/xcodegen-tool/xcodegen/bin/xcodegen" generate --spec project.yml
       - name: Compile unsigned device app
         run: |
@@ -37,18 +39,18 @@ jobs:
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/NativeBuild" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
-      - name: Package audio app and corresponding original source
+      - name: Package control app and corresponding licensed source
         run: |
           set -euo pipefail
           python3 tools/package_probe.py "$RUNNER_TEMP/NativeBuild/Build/Products/Release-iphoneos/NoraGlassNative.app"
           git archive --format=zip --output=dist/NoraGlassNative-source.zip HEAD
           xcodebuild -version > dist/toolchain.txt
-          printf 'Compile only. Signing, installation, headset routing and recording on hardware remain unverified.\n' >> "$GITHUB_STEP_SUMMARY"
+          printf 'Compile only. Owner setup, physical button events, Voice startup and background behavior need hardware verification.\n' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         id: primary_upload
         continue-on-error: true
         with:
-          name: NoraGlassNative-audio
+          name: NoraGlassNative-controls
           path: dist/
           retention-days: 3
           if-no-files-found: error
@@ -56,7 +58,7 @@ jobs:
         if: steps.primary_upload.outcome == 'failure'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: NoraGlassNative-audio
+          name: NoraGlassNative-controls
           path: dist/
           retention-days: 3
           if-no-files-found: error

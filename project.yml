@@ -1,10 +1,12 @@
 name: NoraGlassNative
 options:
   deploymentTarget:
-    iOS: "17.2"
+    iOS: "27.0"
 packages:
   NoraNativeCore:
     path: NativeCore
+  ReGlassKit:
+    path: Vendor/ReGlassKit
 targets:
   NoraGlassNative:
     type: application
@@ -12,14 +14,18 @@ targets:
     sources:
       - path: App
         excludes: [Info.plist]
+      - path: LICENSE
+        buildPhase: resources
+      - path: THIRD_PARTY_NOTICES.md
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.noraglassnative
         PRODUCT_NAME: NoraGlassNative
         INFOPLIST_FILE: App/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        MARKETING_VERSION: "0.2.1"
-        CURRENT_PROJECT_VERSION: "3"
+        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "4"
         SWIFT_VERSION: "6.0"
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: ""
@@ -29,6 +35,8 @@ targets:
     dependencies:
       - package: NoraNativeCore
         product: NoraNativeCore
+      - package: ReGlassKit
+        product: ReGlassKit
 schemes:
   NoraGlassNative:
     build:
