@@ -107,7 +107,7 @@ struct HomeView: View {
                 }
 
                 Section {
-                    Text("Button activation needs a connected control session. Starting Voice from the background or Lock Screen may require opening this app and unlocking.")
+                    Text("Button activation needs a connected control session and NoraGlass visible on the unlocked iPhone. Background events appear here when you return; this build opens Voice only in the foreground.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     LabeledContent("App version", value: appVersion)

@@ -16,7 +16,7 @@ Receiving a control event, successfully opening Shortcuts, starting ChatGPT Voic
 
 ## Audio and privacy
 
-The screen button and glasses handler share one handoff path. Duplicate activation is suppressed; an active recording is not interrupted by a button event. Voice requests release this app's audio session before opening Shortcuts. iOS foreground and unlock requirements still apply. The Bluetooth background mode supports ordinary control-connection callbacks; it does not provide unrestricted background app launching, and there is no silent-audio keepalive.
+The screen button and glasses handler share one handoff path. Duplicate activation is suppressed; an active recording is not interrupted by a button event. Voice requests release this app's audio session before opening Shortcuts. This build requests Voice only while Native is active in the foreground; it does not attempt background URL launching. The Bluetooth background mode supports ordinary control-connection callbacks; it does not provide unrestricted background app launching, and there is no silent-audio keepalive.
 
 Enabling controls activates the library's glasses assistant service. Incoming assistant audio can reach the library and is discarded by the Native handler: no transcription, assistant processing, clip storage or upload is attached. Local clips still require the explicit Record button. ReGlassKit emits local system debug messages described by its logging contract as state-only; no additional file, analytics or network logger is installed.
 

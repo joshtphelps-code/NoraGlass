@@ -47,6 +47,7 @@ final class GlassesControl: ObservableObject {
     private var assistantTask: Task<Void, Never>?
     private var inputTask: Task<Void, Never>?
     private var stoppingTask: Task<Void, Never>?
+    private var activeStops = 0
     private var wakeTasks: [UUID: Task<Void, Never>] = [:]
     private var callbackTask: Task<Void, Never>?
     private var generation: UInt64 = 0
@@ -118,10 +119,13 @@ final class GlassesControl: ObservableObject {
         setupTask = nil
         let old = detachConnection()
         let previous = stoppingTask
+        activeStops += 1
         stoppingTask = Task {
             await previous?.value
             await pendingSetup?.value
             await old?.stop()
+            activeStops -= 1
+            updateBusy()
         }
         updateBusy()
         status = "Control is off. Saved identity is retained; disabling does not undo an ownership transfer."
@@ -243,9 +247,13 @@ final class GlassesControl: ObservableObject {
         let old = detachConnection()
         let mine = linkGeneration
         let previous = stoppingTask
+        activeStops += 1
+        updateBusy()
         let stopped = Task {
             await previous?.value
             await old?.stop()
+            activeStops -= 1
+            updateBusy()
         }
         stoppingTask = stopped
         await stopped.value
@@ -271,6 +279,10 @@ final class GlassesControl: ObservableObject {
             await stopping?.value
             await old?.stop()
             guard let self, self.enabled, self.generation == mine, !Task.isCancelled else { return }
+            guard !transfer || !self.ownershipMayHaveMoved else {
+                self.lastIssue = "A previous ownership attempt may have moved control. Verify this app's saved setup first."
+                return
+            }
             defer {
                 if ownership.ownerChangeAttempted { self.ownershipMayHaveMoved = true }
             }
@@ -379,7 +391,7 @@ final class GlassesControl: ObservableObject {
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
             }
             guard self.wakeTasks.isEmpty else {
-                self.activationStatus = "Activation observed, but assistant-turn closure was not confirmed. No handoff requested."
+                self.activationStatus = "Activation observed, but ending the assistant turn did not finish. No handoff requested."
                 return
             }
             let now = ProcessInfo.processInfo.systemUptime
@@ -418,7 +430,7 @@ final class GlassesControl: ObservableObject {
         updateBusy()
     }
 
-    private func updateBusy() { isBusy = setupTask != nil || signInInProgress }
+    private func updateBusy() { isBusy = setupTask != nil || signInInProgress || activeStops > 0 }
 
     private static func stage(_ value: SetupStage) -> String {
         switch value {
