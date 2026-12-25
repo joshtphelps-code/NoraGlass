@@ -3,6 +3,12 @@ on:
   push:
     branches: [native-sdk-probe]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Standard Mac image for the build
+        type: choice
+        default: macos-26-intel
+        options: [macos-26-intel, xcode-27]
 permissions:
   contents: read
 concurrency:
@@ -11,12 +17,17 @@ concurrency:
 jobs:
   build:
     if: ${{ github.event.repository.private == false }}
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Record selected toolchain
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          xcrun --sdk iphoneos --show-sdk-version
       - name: Check original core helpers
         run: swift test --package-path NativeCore
       - name: Verify pinned library and exclude private build inputs
