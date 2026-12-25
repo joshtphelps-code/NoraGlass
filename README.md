@@ -26,6 +26,6 @@ Local recording uses Apple's ordinary Bluetooth HFP headset microphone and refus
 
 ## Build
 
-The public GitHub Actions workflow uses the existing standard `xcode-27` runner, checks original core tests and pinned vendored bytes, generates the project with checksum-pinned XcodeGen, and compiles an unsigned arm64 iOS27 application. ReGlassKit's one exact package dependency is swift-opus0.0.2. Corresponding source accompanies the IPA. Signing, installation and real device acceptance are checked separately.
+The public GitHub Actions workflow defaults to the standard `macos-26-intel` runner (with an explicit `xcode-27` option), checks original core tests and pinned vendored bytes, generates the project with checksum-pinned XcodeGen, and compiles an unsigned arm64 application with minimum iOS27. The verified build used Xcode26.6 and the iOS26.5 SDK without changing that runtime minimum or the library bytes; the workflow records the actual toolchain. ReGlassKit's one exact package dependency is swift-opus0.0.2. Corresponding source accompanies the IPA. Signing, installation and real device acceptance are checked separately.
 
 The original Native base bundle identifier stays `com.example.noraglassnative`. A sideload update is a full signed package installed over that identity; it does not require deleting the app. No old-app identity material is migrated and no cryptographic or ownership checks are weakened.
